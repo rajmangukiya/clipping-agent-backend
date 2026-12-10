@@ -1,4 +1,3 @@
-import mimetypes
 from typing import BinaryIO
 
 import boto3
@@ -8,25 +7,19 @@ from clipping_agent.clients.storage.base import Storage, StorageFolder
 
 
 class S3Storage(Storage):
-    """Stores files in an AWS S3 bucket, as objects named "<folder>/<file_name>"."""
+    """Stores files in an AWS S3 bucket, as objects keyed "<folder>/<uuid><ext>"."""
 
     def __init__(self, bucket: str, region: str | None = None) -> None:
         self._bucket = bucket
         self._client = boto3.client("s3", region_name=region)
 
-    @staticmethod
-    def _key(path: StorageFolder, file_name: str) -> str:
-        """S3 has no real folders: "videos/abc.mp4" is just the object's name (its key)."""
-        if "/" in file_name or file_name in {"", ".", ".."}:
-            raise ValueError(f"Invalid file name: {file_name!r}")
-        return f"{path}/{file_name}"
-
-    def save(self, path: StorageFolder, file_name: str, data: BinaryIO) -> str:
-        key = self._key(path, file_name)
-        content_type = mimetypes.guess_type(file_name)[0] or "application/octet-stream"
-
+    def save(self, folder: StorageFolder, data: BinaryIO, content_type: str | None = None) -> str:
+        key = self._new_key(folder, content_type)
         self._client.upload_fileobj(
-            data, self._bucket, key, ExtraArgs={"ContentType": content_type}
+            data,
+            self._bucket,
+            key,
+            ExtraArgs={"ContentType": content_type or "application/octet-stream"},
         )
         return key
 

@@ -1,3 +1,5 @@
+import mimetypes
+import uuid
 from abc import ABC, abstractmethod
 from enum import StrEnum
 from typing import BinaryIO
@@ -12,13 +14,15 @@ class StorageFolder(StrEnum):
 class Storage(ABC):
     """What every storage backend (local disk, S3, ...) must provide.
 
-    Writing takes (folder, file_name) so new files can only land in known folders.
-    Everything after that uses the key that `save` returned.
+    Storage owns naming: callers hand over bytes and get back a unique key.
+    Everything after that (get, delete, get_url) uses that key.
+    Anything the caller wants to remember about the file (original name, size, ...)
+    belongs in the caller's own records, not in the key.
     """
 
     @abstractmethod
-    def save(self, path: StorageFolder, file_name: str, data: BinaryIO) -> str:
-        """Save `data` as path/file_name and return its key."""
+    def save(self, folder: StorageFolder, data: BinaryIO, content_type: str | None = None) -> str:
+        """Store `data` under a new unique key inside `folder` and return the key."""
 
     @abstractmethod
     def get(self, key: str) -> BinaryIO:
@@ -31,3 +35,9 @@ class Storage(ABC):
     @abstractmethod
     def get_url(self, key: str, expires_in: int) -> str:
         """Return a URL the client can download the file from."""
+
+    @staticmethod
+    def _new_key(folder: StorageFolder, content_type: str | None) -> str:
+        """A fresh key like "videos/<uuid>.mp4"; the extension only helps humans and tools."""
+        extension = (mimetypes.guess_extension(content_type) or "") if content_type else ""
+        return f"{folder}/{uuid.uuid4()}{extension}"

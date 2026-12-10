@@ -24,14 +24,16 @@ class LocalStorage(Storage):
             raise ValueError(f"Path escapes storage root: {key}")
         return full
 
-    def save(self, path: StorageFolder, file_name: str, data: BinaryIO) -> str:
-        target = self._full_path(f"{path}/{file_name}")
+    def save(self, folder: StorageFolder, data: BinaryIO, content_type: str | None = None) -> str:
+        key = self._new_key(folder, content_type)
+        target = self._full_path(key)
         self._mkdir(target.parent)
 
-        with target.open("wb") as out:
+        # "xb" = create only: fails instead of overwriting if the file somehow exists.
+        with target.open("xb") as out:
             shutil.copyfileobj(data, out)
 
-        return target.relative_to(self._root).as_posix()
+        return key
 
     def get(self, key: str) -> BinaryIO:
         target = self._full_path(key)

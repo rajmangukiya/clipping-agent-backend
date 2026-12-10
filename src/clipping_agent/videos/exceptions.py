@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Collection
 
 
 class VideoError(Exception):
@@ -6,7 +7,7 @@ class VideoError(Exception):
 
 
 class UnsupportedVideoType(VideoError):
-    def __init__(self, extension: str, allowed: frozenset[str]):
+    def __init__(self, extension: str, allowed: Collection[str]):
         self.extension = extension
         super().__init__(f"Only {', '.join(sorted(allowed))} files are allowed")
 

@@ -1,7 +1,7 @@
 import uuid
 
 from clipping_agent.clients.storage.base import Storage, StorageFolder
-from clipping_agent.videos.constants import ALLOWED_EXTENSIONS
+from clipping_agent.videos.constants import ALLOWED_VIDEO_TYPES
 from clipping_agent.videos.exceptions import UnsupportedVideoType, VideoNotFound
 from clipping_agent.videos.models import Video
 from clipping_agent.videos.repository import VideoRepository
@@ -18,18 +18,16 @@ class VideoService:
     def upload(self, form: VideoUploadForm) -> VideoOut:
         upload = form.file
         ext = get_extension(upload.filename)
-        if ext not in ALLOWED_EXTENSIONS:
-            raise UnsupportedVideoType(ext, ALLOWED_EXTENSIONS)
+        content_type = ALLOWED_VIDEO_TYPES.get(ext)
+        if content_type is None:
+            raise UnsupportedVideoType(ext, ALLOWED_VIDEO_TYPES.keys())
 
-        # The storage object is named after the row id, so the two can always be matched.
-        video_id = uuid.uuid4()
-        key = self._storage.save(StorageFolder.VIDEOS, f"{video_id}{ext}", upload.file)
+        key = self._storage.save(StorageFolder.VIDEOS, upload.file, content_type=content_type)
 
         video = Video(
-            id=video_id,
             title=form.title,
-            original_filename=upload.filename or f"{video_id}{ext}",
-            content_type=upload.content_type or "application/octet-stream",
+            original_filename=upload.filename or "unnamed",
+            content_type=content_type,
             size_bytes=upload.size or 0,
             storage_key=key,
         )
