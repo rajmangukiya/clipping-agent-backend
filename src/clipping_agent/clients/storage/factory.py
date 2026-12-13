@@ -12,8 +12,8 @@ def get_storage() -> Storage:
     settings = get_settings()
 
     if settings.storage_backend == "s3":
-        if not settings.s3_bucket:
-            raise RuntimeError("STORAGE_BACKEND=s3 needs S3_BUCKET to be set")
-        return S3Storage(settings.s3_bucket, settings.aws_region)
+        if not settings.s3_bucket_videos:
+            raise RuntimeError("STORAGE_BACKEND=s3 needs S3_BUCKET_VIDEOS to be set")
+        return S3Storage(settings.s3_bucket_videos, settings.aws_region, settings.aws_profile)
 
     return LocalStorage(settings.storage_dir)

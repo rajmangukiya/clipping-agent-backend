@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import BinaryIO
 
 import boto3
@@ -9,9 +10,10 @@ from clipping_agent.clients.storage.base import Storage, StorageFolder
 class S3Storage(Storage):
     """Stores files in an AWS S3 bucket, as objects keyed "<folder>/<uuid><ext>"."""
 
-    def __init__(self, bucket: str, region: str | None = None) -> None:
+    def __init__(self, bucket: str, region: str | None = None, profile: str | None = None) -> None:
         self._bucket = bucket
-        self._client = boto3.client("s3", region_name=region)
+        session = boto3.Session(profile_name=profile, region_name=region)
+        self._client = session.client("s3")
 
     def save(self, folder: StorageFolder, data: BinaryIO, content_type: str | None = None) -> str:
         key = self._new_key(folder, content_type)
@@ -31,6 +33,15 @@ class S3Storage(Storage):
                 raise FileNotFoundError(f"No such file in storage: {key}") from e
             raise
         return response["Body"]
+
+    def download(self, key: str, dest: Path) -> None:
+        """Streams the object to disk in parallel chunks (never fully in memory)."""
+        try:
+            self._client.download_file(self._bucket, key, str(dest))
+        except ClientError as e:
+            if e.response["Error"]["Code"] in {"404", "NoSuchKey"}:
+                raise FileNotFoundError(f"No such file in storage: {key}") from e
+            raise
 
     def delete(self, key: str) -> None:
         self._client.delete_object(Bucket=self._bucket, Key=key)

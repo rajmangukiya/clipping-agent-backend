@@ -5,7 +5,7 @@ from clipping_agent.videos.constants import ALLOWED_VIDEO_TYPES
 from clipping_agent.videos.exceptions import UnsupportedVideoType, VideoNotFound
 from clipping_agent.videos.models import Video
 from clipping_agent.videos.repository import VideoRepository
-from clipping_agent.videos.schemas import VideoOut, VideoUploadForm
+from clipping_agent.videos.schemas import VideoListParams, VideoOut, VideoPage, VideoUploadForm
 from clipping_agent.videos.utils import get_extension
 
 
@@ -45,6 +45,15 @@ class VideoService:
         if video is None:
             raise VideoNotFound(video_id)
         return self._to_out(video)
+
+    def list(self, params: VideoListParams) -> VideoPage:
+        videos = self._repo.list(limit=params.limit, offset=params.offset)
+        return VideoPage(
+            items=[self._to_out(v) for v in videos],
+            total=self._repo.count(),
+            limit=params.limit,
+            offset=params.offset,
+        )
 
     def _to_out(self, video: Video) -> VideoOut:
         return VideoOut(

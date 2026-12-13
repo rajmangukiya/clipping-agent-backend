@@ -22,3 +22,19 @@ class VideoOut(AppModel):
     size_bytes: int = Field(ge=0)
     created_at: datetime
     url: str = Field(description="Temporary download URL")
+
+
+class VideoListParams(AppModel):
+    """Query string for GET /videos (newest first)."""
+
+    limit: int = Field(default=20, ge=1, le=100)
+    offset: int = Field(default=0, ge=0)
+
+
+class VideoPage(AppModel):
+    model_config = ConfigDict(frozen=True)
+
+    items: list[VideoOut]
+    total: int = Field(ge=0, description="Number of videos in total, across all pages")
+    limit: int
+    offset: int

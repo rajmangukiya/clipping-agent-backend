@@ -41,6 +41,12 @@ class LocalStorage(Storage):
             raise FileNotFoundError(f"No such file in storage: {key}")
         return target.open("rb")
 
+    def download(self, key: str, dest: Path) -> None:
+        source = self._full_path(key)
+        if not source.is_file():
+            raise FileNotFoundError(f"No such file in storage: {key}")
+        shutil.copyfile(source, dest)
+
     def delete(self, key: str) -> None:
         self._full_path(key).unlink(missing_ok=True)
 

@@ -1,11 +1,11 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Form, HTTPException, status
+from fastapi import APIRouter, Form, HTTPException, Query, status
 
 from clipping_agent.videos.dependencies import VideoServiceDep
 from clipping_agent.videos.exceptions import UnsupportedVideoType, VideoNotFound
-from clipping_agent.videos.schemas import VideoOut, VideoUploadForm
+from clipping_agent.videos.schemas import VideoListParams, VideoOut, VideoPage, VideoUploadForm
 
 router = APIRouter(prefix="/videos", tags=["videos"])
 
@@ -19,6 +19,14 @@ def upload_video(
         return service.upload(form)
     except UnsupportedVideoType as e:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, detail=str(e))
+
+
+@router.get("")
+def list_videos(
+    params: Annotated[VideoListParams, Query()],
+    service: VideoServiceDep,
+) -> VideoPage:
+    return service.list(params)
 
 
 @router.get("/{video_id}")

@@ -2,6 +2,7 @@ import mimetypes
 import uuid
 from abc import ABC, abstractmethod
 from enum import StrEnum
+from pathlib import Path
 from typing import BinaryIO
 
 
@@ -27,6 +28,10 @@ class Storage(ABC):
     @abstractmethod
     def get(self, key: str) -> BinaryIO:
         """Open the file at `key` for reading. The caller must close it."""
+
+    @abstractmethod
+    def download(self, key: str, dest: Path) -> None:
+        """Copy the file at `key` to the local path `dest` (for tools that need a real file)."""
 
     @abstractmethod
     def delete(self, key: str) -> None:
