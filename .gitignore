@@ -10,3 +10,8 @@ wheels/
 .venv
 
 /media/
+# Local secrets / settings
+.env
+
+# Large local sample media
+/samples/

@@ -1,12 +1,16 @@
+import logging
 import uuid
 
 from clipping_agent.clients.storage.base import Storage, StorageFolder
+from clipping_agent.clients.storage.exceptions import StorageError
 from clipping_agent.videos.constants import ALLOWED_VIDEO_TYPES
 from clipping_agent.videos.exceptions import UnsupportedVideoType, VideoNotFound
 from clipping_agent.videos.models import Video
 from clipping_agent.videos.repository import VideoRepository
 from clipping_agent.videos.schemas import VideoListParams, VideoOut, VideoPage, VideoUploadForm
 from clipping_agent.videos.utils import get_extension
+
+logger = logging.getLogger(__name__)
 
 
 class VideoService:
@@ -35,7 +39,11 @@ class VideoService:
             self._repo.add(video)
         except Exception:
             # Don't leave an orphan file in storage if the row could not be saved.
-            self._storage.delete(key)
+            try:
+                self._storage.delete(key)
+            except StorageError:
+                # Report the original (DB) error, not the cleanup one; just note the orphan.
+                logger.exception("Could not remove orphan file %s after a failed save", key)
             raise
 
         return self._to_out(video)

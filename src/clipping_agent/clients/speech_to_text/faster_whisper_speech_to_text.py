@@ -9,6 +9,7 @@ from clipping_agent.clients.speech_to_text.base import (
     Transcript,
     Word,
 )
+from clipping_agent.clients.speech_to_text.exceptions import SpeechToTextError
 
 
 class FasterWhisperSpeechToText(SpeechToText):
@@ -39,9 +40,22 @@ class FasterWhisperSpeechToText(SpeechToText):
         return self._model
 
     def transcribe(self, audio: AudioSource, language: str | None = None) -> Transcript:
-        segments, info = self._get_model().transcribe(
-            audio, language=language, word_timestamps=True
-        )
+        try:
+            model = self._get_model()
+        except Exception as e:
+            raise SpeechToTextError(
+                f"Could not load model '{self._model_name}' on device '{self._device}': {e}"
+            ) from e
+
+        # faster-whisper decodes lazily: errors can come from transcribe() or while reading segments.
+        try:
+            return self._transcribe(model, audio, language)
+        except Exception as e:
+            raise SpeechToTextError(f"Transcription failed: {type(e).__name__}: {e}") from e
+
+    @staticmethod
+    def _transcribe(model: WhisperModel, audio: AudioSource, language: str | None) -> Transcript:
+        segments, info = model.transcribe(audio, language=language, word_timestamps=True)
         return Transcript(
             language=info.language,
             language_probability=info.language_probability,

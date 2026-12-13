@@ -19,6 +19,9 @@ class Storage(ABC):
     Everything after that (get, delete, get_url) uses that key.
     Anything the caller wants to remember about the file (original name, size, ...)
     belongs in the caller's own records, not in the key.
+
+    Errors: every method raises StorageFileNotFound when a key has no file and
+    StorageError for any other failure, never the backend library's own exceptions.
     """
 
     @abstractmethod

@@ -1,18 +1,23 @@
 import uuid
 from collections.abc import Collection
 
-
-class VideoError(Exception):
-    """Base class for all video errors."""
+from clipping_agent.exceptions import NotFound, UnsupportedMediaType
 
 
-class UnsupportedVideoType(VideoError):
+class UnsupportedVideoType(UnsupportedMediaType):
+    error_code = "UNSUPPORTED_VIDEO_TYPE"
+
     def __init__(self, extension: str, allowed: Collection[str]):
-        self.extension = extension
-        super().__init__(f"Only {', '.join(sorted(allowed))} files are allowed")
+        allowed = sorted(allowed)
+        shown = f"'{extension}'" if extension else "a file without an extension"
+        super().__init__(
+            f"Cannot upload {shown}: only {', '.join(allowed)} files are allowed",
+            details={"extension": extension, "allowed": allowed},
+        )
 
 
-class VideoNotFound(VideoError):
+class VideoNotFound(NotFound):
+    error_code = "VIDEO_NOT_FOUND"
+
     def __init__(self, video_id: uuid.UUID):
-        self.video_id = video_id
-        super().__init__(f"Video {video_id} not found")
+        super().__init__(f"Video {video_id} not found", details={"video_id": str(video_id)})

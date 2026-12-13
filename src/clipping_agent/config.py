@@ -11,6 +11,8 @@ class Settings(BaseSettings):
 
     app_name: str = "Clipping Agent"
 
+    debug: bool = False
+
     database_url: PostgresDsn
 
     # which Storage to use: "local" (disk) or "s3"

@@ -1,27 +1,23 @@
 import uuid
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter
 
+from clipping_agent.schemas import SuccessResponse
 from clipping_agent.transcripts.dependencies import TranscriptServiceDep
-from clipping_agent.transcripts.exceptions import TranscriptNotFound
 from clipping_agent.transcripts.schemas import TranscriptOut
-from clipping_agent.videos.exceptions import VideoNotFound
 
 router = APIRouter(tags=["transcripts"])
 
+# Errors are not caught here: error_handlers.py turns them into ErrorResponse.
 
+
+# Plain `def` (not async): transcription blocks for a long time, so FastAPI runs it in its thread pool.
 @router.post("/videos/{video_id}/transcript")
-def create_transcript(video_id: uuid.UUID, service: TranscriptServiceDep) -> TranscriptOut:
+def create_transcript(video_id: uuid.UUID, service: TranscriptServiceDep) -> SuccessResponse[TranscriptOut]:
     """Transcribe the video and wait for the result (returns the stored one if it already exists)."""
-    try:
-        return service.create_for_video(video_id)
-    except VideoNotFound as e:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(e))
+    return SuccessResponse(data=service.create_for_video(video_id))
 
 
 @router.get("/videos/{video_id}/transcript")
-def get_transcript(video_id: uuid.UUID, service: TranscriptServiceDep) -> TranscriptOut:
-    try:
-        return service.get_for_video(video_id)
-    except (VideoNotFound, TranscriptNotFound) as e:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, detail=str(e))
+def get_transcript(video_id: uuid.UUID, service: TranscriptServiceDep) -> SuccessResponse[TranscriptOut]:
+    return SuccessResponse(data=service.get_for_video(video_id))

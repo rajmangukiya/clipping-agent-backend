@@ -43,6 +43,7 @@ class SpeechToText(ABC):
 
     Backends return the plain dataclasses above, never their library's own types,
     so callers never depend on which backend is in use.
+    Any failure is raised as SpeechToTextError, never the library's own exception.
     """
 
     @property
