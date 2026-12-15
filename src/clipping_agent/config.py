@@ -1,8 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, PostgresDsn
+from pydantic import Field, PostgresDsn, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -38,6 +38,24 @@ class Settings(BaseSettings):
     # how the weights are held in memory: "int8" for CPU, "float16" for GPU
     whisper_compute_type: str = "int8"
 
+
+    # LLM (Anthropic). Without a key here the SDK falls back to the ANTHROPIC_API_KEY
+    # environment variable or an `ant auth login` profile.
+    anthropic_api_key: SecretStr | None = None
+    llm_model: str = "claude-opus-5-5"
+    # how hard the model thinks: low, medium, high, xhigh, max (higher = slower, costlier)
+    llm_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
+
+    # clip suggestions
+    clip_min_seconds: float = Field(default=15, gt=0)
+    clip_max_seconds: float = Field(default=60, gt=0)
+    clip_max_count: int = Field(default=5, ge=1, le=20)
+
+    @model_validator(mode="after")
+    def _clip_range_is_valid(self) -> Self:
+        if self.clip_min_seconds >= self.clip_max_seconds:
+            raise ValueError("CLIP_MIN_SECONDS must be smaller than CLIP_MAX_SECONDS")
+        return self
 
 @lru_cache
 def get_settings() -> Settings:

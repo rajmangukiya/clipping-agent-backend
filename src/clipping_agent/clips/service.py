@@ -1,0 +1,161 @@
+import logging
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+from clipping_agent.clients.llm.base import LLM
+from clipping_agent.clips.constants import (
+    CLIP_END_PADDING_SECONDS,
+    CLIP_START_PADDING_SECONDS,
+    CLIP_TITLE_MAX_LENGTH,
+    MAX_SCORE,
+    MIN_SCORE,
+)
+from clipping_agent.clips.exceptions import ClipNotFound, TranscriptRequired
+from clipping_agent.clips.models import Clip
+from clipping_agent.clips.prompts import SYSTEM_PROMPT, ClipPick, ClipPicks, build_prompt
+from clipping_agent.clips.repository import ClipRepository
+from clipping_agent.clips.schemas import ClipList, ClipOut
+from clipping_agent.transcripts.models import Transcript
+from clipping_agent.transcripts.repository import TranscriptRepository
+from clipping_agent.videos.exceptions import VideoNotFound
+from clipping_agent.videos.repository import VideoRepository
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class ClipRules:
+    """Limits every suggested clip must respect (from settings)."""
+
+    min_seconds: float
+    max_seconds: float
+    max_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class _Span:
+    start: float
+    end: float
+    text: str
+
+
+class ClipService:
+    def __init__(
+        self,
+        repo: ClipRepository,
+        video_repo: VideoRepository,
+        transcript_repo: TranscriptRepository,
+        llm: LLM,
+        rules: ClipRules,
+    ) -> None:
+        self._repo = repo
+        self._video_repo = video_repo
+        self._transcript_repo = transcript_repo
+        self._llm = llm
+        self._rules = rules
+
+    def suggest_for_video(self, video_id: uuid.UUID) -> ClipList:
+        """Ask the LLM for the best clips (slow: seconds to a minute) unless they were already suggested."""
+        self._ensure_video(video_id)
+
+        existing = self._repo.list_by_video(video_id)
+        if existing:
+            return self._to_list(existing)
+
+        transcript = self._transcript_repo.get_by_video(video_id)
+        if transcript is None:
+            raise TranscriptRequired(video_id)
+
+        segments = transcript.segments
+        if not segments or transcript.duration_seconds < self._rules.min_seconds:
+            return ClipList(items=[])  # nothing anyone could clip: don't pay for an LLM call
+
+        picks = self._llm.generate(
+            system=SYSTEM_PROMPT,
+            prompt=build_prompt(
+                segments,
+                language=transcript.language,
+                duration_seconds=transcript.duration_seconds,
+                min_seconds=self._rules.min_seconds,
+                max_seconds=self._rules.max_seconds,
+                max_count=self._rules.max_count,
+            ),
+            output_type=ClipPicks,
+        )
+
+        clips = self._select(video_id, picks, transcript)
+        if clips:
+            self._repo.add_all(clips)
+        return self._to_list(clips)
+
+    def list_for_video(self, video_id: uuid.UUID) -> ClipList:
+        self._ensure_video(video_id)
+        return self._to_list(self._repo.list_by_video(video_id))
+
+    def get(self, clip_id: uuid.UUID) -> ClipOut:
+        clip = self._repo.get(clip_id)
+        if clip is None:
+            raise ClipNotFound(clip_id)
+        return ClipOut.model_validate(clip)
+
+    # --- turning the LLM's picks into clips ----------------------------------------------
+
+    def _select(self, video_id: uuid.UUID, picks: ClipPicks, transcript: Transcript) -> list[Clip]:
+        """Keep only valid, non-overlapping picks, best score first, up to max_count."""
+        chosen: list[Clip] = []
+        for pick in sorted(picks.clips, key=lambda p: p.score, reverse=True):
+            if len(chosen) == self._rules.max_count:
+                break
+            span = self._span(pick, transcript.segments, transcript.duration_seconds)
+            if span is None:
+                continue
+            if any(span.start < c.end_seconds and c.start_seconds < span.end for c in chosen):
+                logger.info("Dropped clip pick %s: overlaps a better clip", pick)
+                continue
+            chosen.append(
+                Clip(
+                    video_id=video_id,
+                    start_seconds=span.start,
+                    end_seconds=span.end,
+                    title=pick.title.strip()[:CLIP_TITLE_MAX_LENGTH] or "Untitled clip",
+                    reason=pick.reason.strip(),
+                    score=min(max(pick.score, MIN_SCORE), MAX_SCORE),
+                    text=span.text,
+                    model=self._llm.model_name,
+                )
+            )
+        return sorted(chosen, key=lambda c: c.start_seconds)
+
+    def _span(self, pick: ClipPick, segments: list[dict[str, Any]], duration: float) -> _Span | None:
+        """Segment numbers -> exact times, or None (logged) if the pick breaks the rules."""
+        if not 0 <= pick.start_segment <= pick.end_segment < len(segments):
+            logger.info("Dropped clip pick %s: segment numbers out of range", pick)
+            return None
+
+        chosen = segments[pick.start_segment : pick.end_segment + 1]
+        words = [word for segment in chosen for word in segment["words"]]
+        # Words are tighter than segments: segments can include silence at their edges.
+        start = words[0]["start"] if words else chosen[0]["start"]
+        end = words[-1]["end"] if words else chosen[-1]["end"]
+
+        length = end - start
+        if not self._rules.min_seconds <= length <= self._rules.max_seconds:
+            logger.info("Dropped clip pick %s: %.1fs is outside the allowed length", pick, length)
+            return None
+
+        return _Span(
+            start=round(max(0.0, start - CLIP_START_PADDING_SECONDS), 3),
+            end=round(min(duration, end + CLIP_END_PADDING_SECONDS), 3),
+            text=" ".join(segment["text"] for segment in chosen),
+        )
+
+    # --- helpers -------------------------------------------------------------------------
+
+    def _ensure_video(self, video_id: uuid.UUID) -> None:
+        if self._video_repo.get(video_id) is None:
+            raise VideoNotFound(video_id)
+
+    @staticmethod
+    def _to_list(clips: list[Clip]) -> ClipList:
+        return ClipList(items=[ClipOut.model_validate(clip) for clip in clips])

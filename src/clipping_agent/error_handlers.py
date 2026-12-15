@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from clipping_agent.clients.llm.exceptions import LLMError
 from clipping_agent.clients.speech_to_text.exceptions import SpeechToTextError
 from clipping_agent.clients.storage.exceptions import StorageError, StorageFileNotFound
 from clipping_agent.config import get_settings
@@ -65,7 +66,7 @@ async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
     return error_response(exc.status_code, exc.error_code, exc.message, exc.details)
 
 
-# --- client errors (storage, speech-to-text) -------------------------------------------
+# --- client errors (storage, speech-to-text, LLM) -------------------------------------------
 
 
 async def handle_storage_error(request: Request, exc: StorageError) -> JSONResponse:
@@ -80,6 +81,12 @@ async def handle_storage_error(request: Request, exc: StorageError) -> JSONRespo
 async def handle_speech_to_text_error(request: Request, exc: SpeechToTextError) -> JSONResponse:
     _log_server_error(request, exc, HTTPStatus.INTERNAL_SERVER_ERROR)
     return error_response(HTTPStatus.INTERNAL_SERVER_ERROR, "SPEECH_TO_TEXT_ERROR", str(exc))
+
+
+async def handle_llm_error(request: Request, exc: LLMError) -> JSONResponse:
+    # The LLM is an upstream service we depend on, like storage.
+    _log_server_error(request, exc, HTTPStatus.BAD_GATEWAY)
+    return error_response(HTTPStatus.BAD_GATEWAY, "LLM_ERROR", str(exc))
 
 
 # --- database --------------------------------------------------------------------------
@@ -145,6 +152,7 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AppError, handle_app_error)
     app.add_exception_handler(StorageError, handle_storage_error)
     app.add_exception_handler(SpeechToTextError, handle_speech_to_text_error)
+    app.add_exception_handler(LLMError, handle_llm_error)
     app.add_exception_handler(SQLAlchemyError, handle_database_error)
     app.add_exception_handler(RequestValidationError, handle_validation_error)
     app.add_exception_handler(StarletteHTTPException, handle_http_exception)
