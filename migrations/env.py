@@ -20,6 +20,7 @@ from clipping_agent.database import Base
 # Import every module that defines models, so their tables are registered on Base.metadata.
 import clipping_agent.videos.models  # noqa: F401
 import clipping_agent.transcripts.models  # noqa: F401
+import clipping_agent.clips.models  # noqa: F401
 
 # Use the same database URL as the app ("%" must be escaped for configparser).
 config.set_main_option("sqlalchemy.url", str(get_settings().database_url).replace("%", "%%"))

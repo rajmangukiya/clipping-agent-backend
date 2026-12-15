@@ -1,8 +1,9 @@
 import uuid
 from datetime import datetime
 
-from pydantic import ConfigDict, computed_field
+from pydantic import ConfigDict, Field, computed_field
 
+from clipping_agent.clips.constants import ClipStatus
 from clipping_agent.schemas import AppModel
 
 
@@ -18,6 +19,8 @@ class ClipOut(AppModel):
     score: int
     text: str
     model: str
+    status: ClipStatus
+    url: str | None = Field(description="Temporary download URL; null until the clip is rendered")
     created_at: datetime
 
     @computed_field

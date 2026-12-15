@@ -5,6 +5,10 @@ from sqlalchemy.orm import Session
 
 from clipping_agent.clients.llm.base import LLM
 from clipping_agent.clients.llm.factory import get_llm
+from clipping_agent.clients.media.base import VideoProcessor
+from clipping_agent.clients.media.factory import get_video_processor
+from clipping_agent.clients.storage.base import Storage
+from clipping_agent.clients.storage.factory import get_storage
 from clipping_agent.clips.repository import ClipRepository
 from clipping_agent.clips.service import ClipRules, ClipService
 from clipping_agent.config import Settings, get_settings
@@ -17,13 +21,24 @@ def get_clip_service(
     db: Annotated[Session, Depends(get_db)],
     llm: Annotated[LLM, Depends(get_llm)],
     settings: Annotated[Settings, Depends(get_settings)],
+    storage: Annotated[Storage, Depends(get_storage)],
+    video_processor: Annotated[VideoProcessor, Depends(get_video_processor)],
 ) -> ClipService:
     rules = ClipRules(
         min_seconds=settings.clip_min_seconds,
         max_seconds=settings.clip_max_seconds,
         max_count=settings.clip_max_count,
     )
-    return ClipService(ClipRepository(db), VideoRepository(db), TranscriptRepository(db), llm, rules)
+    return ClipService(
+        ClipRepository(db),
+        VideoRepository(db),
+        TranscriptRepository(db),
+        llm,
+        rules,
+        storage,
+        video_processor,
+        settings.download_url_expiry_seconds,
+    )
 
 
 ClipServiceDep = Annotated[ClipService, Depends(get_clip_service)]

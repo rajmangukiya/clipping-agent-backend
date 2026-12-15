@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.20.1",
+    "anthropic>=2.21.0",
     "av<19",
     "boto3>=1.44.19",
     "fastapi[standard]>=0.165.1",

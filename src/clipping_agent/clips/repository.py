@@ -20,6 +20,12 @@ class ClipRepository:
             self._session.refresh(clip)
         return clips
 
+    def save(self, clip: Clip) -> Clip:
+        """Commit changes made to a clip that is already stored."""
+        self._session.commit()
+        self._session.refresh(clip)
+        return clip
+
     def get(self, clip_id: uuid.UUID) -> Clip | None:
         return self._session.get(Clip, clip_id)
 

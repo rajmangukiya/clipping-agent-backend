@@ -51,6 +51,14 @@ class Settings(BaseSettings):
     clip_max_seconds: float = Field(default=60, gt=0)
     clip_max_count: int = Field(default=5, ge=1, le=20)
 
+    # clip rendering (ffmpeg)
+    ffmpeg_path: str = "ffmpeg"
+    ffprobe_path: str = "ffprobe"
+    # encoding speed vs file size: ultrafast, superfast, veryfast, faster, fast, medium, slow, ...
+    ffmpeg_preset: str = "veryfast"
+    # quality: lower = better and bigger; 18-23 is typical
+    ffmpeg_crf: int = Field(default=20, ge=0, le=51)
+
     @model_validator(mode="after")
     def _clip_range_is_valid(self) -> Self:
         if self.clip_min_seconds >= self.clip_max_seconds:

@@ -1,13 +1,19 @@
 import logging
+import tempfile
 import uuid
 from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from clipping_agent.clients.llm.base import LLM
+from clipping_agent.clients.media.base import VideoProcessor
+from clipping_agent.clients.storage.base import Storage, StorageFolder
+from clipping_agent.clients.storage.exceptions import StorageError
 from clipping_agent.clips.constants import (
     CLIP_END_PADDING_SECONDS,
     CLIP_START_PADDING_SECONDS,
     CLIP_TITLE_MAX_LENGTH,
+    ClipStatus,
     MAX_SCORE,
     MIN_SCORE,
 )
@@ -48,12 +54,18 @@ class ClipService:
         transcript_repo: TranscriptRepository,
         llm: LLM,
         rules: ClipRules,
+        storage: Storage,
+        video_processor: VideoProcessor,
+        url_expiry_seconds: int,
     ) -> None:
         self._repo = repo
         self._video_repo = video_repo
         self._transcript_repo = transcript_repo
         self._llm = llm
         self._rules = rules
+        self._storage = storage
+        self._video_processor = video_processor
+        self._url_expiry_seconds = url_expiry_seconds
 
     def suggest_for_video(self, video_id: uuid.UUID) -> ClipList:
         """Ask the LLM for the best clips (slow: seconds to a minute) unless they were already suggested."""
@@ -94,10 +106,39 @@ class ClipService:
         return self._to_list(self._repo.list_by_video(video_id))
 
     def get(self, clip_id: uuid.UUID) -> ClipOut:
-        clip = self._repo.get(clip_id)
-        if clip is None:
-            raise ClipNotFound(clip_id)
-        return ClipOut.model_validate(clip)
+        return self._to_out(self._get_clip(clip_id))
+
+    def render(self, clip_id: uuid.UUID) -> ClipOut:
+        """Cut the clip out of its video and store it (slow: about the clip's length) unless already done."""
+        clip = self._get_clip(clip_id)
+        if clip.storage_key is not None:
+            return self._to_out(clip)
+
+        video = self._video_repo.get(clip.video_id)
+        if video is None:  # cannot happen while the foreign key holds, but don't assume
+            raise VideoNotFound(clip.video_id)
+
+        # ffmpeg needs real files: download the source, cut locally, upload the result.
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / f"source{PurePosixPath(video.storage_key).suffix}"
+            output = Path(tmp) / "clip.mp4"
+            self._storage.download(video.storage_key, source)
+            self._video_processor.cut(source, output, clip.start_seconds, clip.end_seconds)
+            with output.open("rb") as data:
+                key = self._storage.save(StorageFolder.CLIPS, data, content_type="video/mp4")
+
+        clip.storage_key = key
+        clip.status = ClipStatus.RENDERED
+        try:
+            self._repo.save(clip)
+        except Exception:
+            # Don't leave an orphan file in storage if the clip could not be updated.
+            try:
+                self._storage.delete(key)
+            except StorageError:
+                logger.exception("Could not remove orphan clip file %s after a failed save", key)
+            raise
+        return self._to_out(clip)
 
     # --- turning the LLM's picks into clips ----------------------------------------------
 
@@ -152,10 +193,32 @@ class ClipService:
 
     # --- helpers -------------------------------------------------------------------------
 
+    def _get_clip(self, clip_id: uuid.UUID) -> Clip:
+        clip = self._repo.get(clip_id)
+        if clip is None:
+            raise ClipNotFound(clip_id)
+        return clip
+
     def _ensure_video(self, video_id: uuid.UUID) -> None:
         if self._video_repo.get(video_id) is None:
             raise VideoNotFound(video_id)
 
-    @staticmethod
-    def _to_list(clips: list[Clip]) -> ClipList:
-        return ClipList(items=[ClipOut.model_validate(clip) for clip in clips])
+    def _to_list(self, clips: list[Clip]) -> ClipList:
+        return ClipList(items=[self._to_out(clip) for clip in clips])
+
+    def _to_out(self, clip: Clip) -> ClipOut:
+        url = self._storage.get_url(clip.storage_key, self._url_expiry_seconds) if clip.storage_key else None
+        return ClipOut(
+            id=clip.id,
+            video_id=clip.video_id,
+            start_seconds=clip.start_seconds,
+            end_seconds=clip.end_seconds,
+            title=clip.title,
+            reason=clip.reason,
+            score=clip.score,
+            text=clip.text,
+            model=clip.model,
+            status=clip.status,
+            url=url,
+            created_at=clip.created_at,
+        )

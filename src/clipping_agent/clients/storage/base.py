@@ -10,6 +10,7 @@ class StorageFolder(StrEnum):
     """The only folders files can be stored in."""
 
     VIDEOS = "videos"
+    CLIPS = "clips"
 
 
 class Storage(ABC):
