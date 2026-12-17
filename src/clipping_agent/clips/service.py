@@ -157,8 +157,8 @@ class ClipService:
         words = self._caption_words(transcript.segments, clip.start_seconds, clip.end_seconds)
         if not words:
             return None
-        width, height = self._video_processor.video_size(source)
-        self._caption_generator.write(words, width, height, dest)
+        info = self._video_processor.probe(source)
+        self._caption_generator.write(words, info.width, info.height, dest)
         return dest
 
     @staticmethod

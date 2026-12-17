@@ -3,8 +3,8 @@ import re
 import subprocess
 from pathlib import Path
 
-from clipping_agent.clients.media.base import VideoProcessor
-from clipping_agent.clients.media.exceptions import MediaError
+from clipping_agent.clients.media.base import MediaInfo, VideoProcessor
+from clipping_agent.clients.media.exceptions import InvalidMedia, MediaError
 
 _TIMEOUT_BASE_SECONDS = 60
 _TIMEOUT_PER_CLIP_SECOND = 10
@@ -28,18 +28,32 @@ class FfmpegVideoProcessor(VideoProcessor):
         self._preset = preset
         self._crf = crf
 
-    def duration(self, path: Path) -> float:
+    def probe(self, path: Path) -> MediaInfo:
         command = [
             self._ffprobe, "-v", "error",
-            "-show_entries", "format=duration",
-            "-of", "default=noprint_wrappers=1:nokey=1",
-            str(path),
+            "-show_entries", "format=duration:stream=codec_type,width,height:stream_side_data=rotation",
+            "-of", "json", str(path),
         ]  # fmt: skip
-        output = self._run(command, timeout=_PROBE_TIMEOUT_SECONDS).strip()
+        data = json.loads(self._run(command, timeout=_PROBE_TIMEOUT_SECONDS, failure=InvalidMedia) or "{}")
+        streams = data.get("streams", [])
+        video = next((s for s in streams if s.get("codec_type") == "video" and s.get("width")), None)
+        if video is None:
+            raise InvalidMedia(f"{path.name} has no video stream")
         try:
-            return float(output)
-        except ValueError:
-            raise MediaError(f"{path.name} has no readable duration (ffprobe said {output or 'nothing'!r})") from None
+            duration = float(data["format"]["duration"])
+        except (KeyError, TypeError, ValueError):
+            raise InvalidMedia(f"{path.name} has no readable duration") from None
+        width, height = int(video["width"]), int(video["height"])
+        # Phone videos are often stored sideways with a rotation tag; ffmpeg turns them upright.
+        rotation = next((int(s.get("rotation", 0)) for s in video.get("side_data_list", [])), 0)
+        if abs(rotation) % 180 == 90:
+            width, height = height, width
+        return MediaInfo(
+            duration=duration,
+            width=width,
+            height=height,
+            has_audio=any(s.get("codec_type") == "audio" for s in streams),
+        )
 
     def cut(
         self,
@@ -87,8 +101,8 @@ class FfmpegVideoProcessor(VideoProcessor):
         if not dest.is_file() or dest.stat().st_size == 0:
             raise MediaError(f"ffmpeg produced no output for {source.name} ({start:.2f}-{end:.2f}s)")
         try:
-            produced = self.duration(dest)
-        except MediaError as e:
+            produced = self.probe(dest).duration
+        except InvalidMedia as e:
             raise MediaError(
                 f"Cut {start:.2f}-{end:.2f}s of {source.name} produced no playable video: "
                 "is the clip past the end of the video?"
@@ -99,22 +113,14 @@ class FfmpegVideoProcessor(VideoProcessor):
                 f"(expected {duration:.2f}s): the clip probably runs past the end of the video"
             )
 
-    def video_size(self, path: Path) -> tuple[int, int]:
-        command = [
-            self._ffprobe, "-v", "error", "-select_streams", "v:0",
-            "-show_entries", "stream=width,height:stream_side_data=rotation",
-            "-of", "json", str(path),
-        ]  # fmt: skip
-        try:
-            stream = json.loads(self._run(command, timeout=_PROBE_TIMEOUT_SECONDS))["streams"][0]
-            width, height = int(stream["width"]), int(stream["height"])
-        except (ValueError, KeyError, IndexError) as e:
-            raise MediaError(f"{path.name} has no readable video stream") from e
-        # Phone videos are often stored sideways with a rotation tag; ffmpeg turns them upright.
-        rotation = next((int(s.get("rotation", 0)) for s in stream.get("side_data_list", [])), 0)
-        return (height, width) if abs(rotation) % 180 == 90 else (width, height)
-
-    def _run(self, command: list[str], timeout: float, cwd: Path | None = None) -> str:
+    def _run(
+        self,
+        command: list[str],
+        timeout: float,
+        cwd: Path | None = None,
+        failure: type[MediaError] = MediaError,
+    ) -> str:
+        """`failure`: what a non-zero exit means (InvalidMedia when probing user files)."""
         try:
             result = subprocess.run(
                 command, check=True, capture_output=True, text=True, timeout=timeout, cwd=cwd
@@ -125,5 +131,5 @@ class FfmpegVideoProcessor(VideoProcessor):
             raise MediaError(f"{Path(command[0]).name} timed out after {timeout:.0f}s") from e
         except subprocess.CalledProcessError as e:
             details = " | ".join((e.stderr or "").strip().splitlines()[-3:]) or "no error output"
-            raise MediaError(f"{Path(command[0]).name} failed (exit code {e.returncode}): {details}") from e
+            raise failure(f"{Path(command[0]).name} failed (exit code {e.returncode}): {details}") from e
         return result.stdout

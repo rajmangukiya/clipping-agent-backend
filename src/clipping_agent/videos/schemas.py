@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 
 from fastapi import File, UploadFile
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, HttpUrl
 
 from clipping_agent.schemas import AppModel
 
@@ -10,6 +10,11 @@ from clipping_agent.schemas import AppModel
 class VideoUploadForm(AppModel):
     file: UploadFile = File(description="Video file to upload")
     title: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+class VideoImportRequest(AppModel):
+    url: HttpUrl = Field(description="Link to a single video, e.g. a YouTube watch or youtu.be URL")
+    title: str | None = Field(default=None, min_length=1, max_length=200, description="Defaults to the video's own title")
 
 
 class VideoOut(AppModel):
@@ -20,6 +25,10 @@ class VideoOut(AppModel):
     original_filename: str
     content_type: str
     size_bytes: int = Field(ge=0)
+    duration_seconds: float | None
+    width: int | None
+    height: int | None
+    source_url: str | None
     created_at: datetime
     url: str = Field(description="Temporary download URL")
 

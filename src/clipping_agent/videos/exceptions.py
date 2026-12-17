@@ -1,7 +1,7 @@
 import uuid
 from collections.abc import Collection
 
-from clipping_agent.exceptions import NotFound, UnsupportedMediaType
+from clipping_agent.exceptions import NotFound, UnprocessableContent, UnsupportedMediaType
 
 
 class UnsupportedVideoType(UnsupportedMediaType):
@@ -13,6 +13,23 @@ class UnsupportedVideoType(UnsupportedMediaType):
         super().__init__(
             f"Cannot upload {shown}: only {', '.join(allowed)} files are allowed",
             details={"extension": extension, "allowed": allowed},
+        )
+
+
+class InvalidVideoFile(UnsupportedMediaType):
+    error_code = "INVALID_VIDEO_FILE"
+
+    def __init__(self, file_name: str, reason: str):
+        super().__init__(f"{file_name} is not a playable video", details={"file_name": file_name, "reason": reason})
+
+
+class VideoTooLong(UnprocessableContent):
+    error_code = "VIDEO_TOO_LONG"
+
+    def __init__(self, duration: float, limit: float):
+        super().__init__(
+            f"Video is {duration / 60:.1f} min long; the limit is {limit / 60:.1f} min",
+            details={"duration_seconds": duration, "max_duration_seconds": limit},
         )
 
 

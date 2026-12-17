@@ -51,6 +51,11 @@ class Settings(BaseSettings):
     # lower = better quality, bigger file
     ffmpeg_crf: int = Field(default=20, ge=0, le=51)
 
+    # uploads and imports longer than this are refused
+    video_max_duration_seconds: float = Field(default=4 * 3600, gt=0)
+    # sites /videos/from-url may download from (subdomains included); JSON list in .env
+    download_allowed_hosts: list[str] = ["youtube.com", "youtu.be"]
+
     captions_enabled: bool = True
     caption_style: Literal["highlight", "plain"] = "highlight"
     caption_max_words: int = Field(default=3, ge=1, le=12)

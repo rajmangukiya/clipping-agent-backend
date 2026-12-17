@@ -1,17 +1,22 @@
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from pathlib import Path
+
+
+@dataclass(frozen=True, slots=True)
+class MediaInfo:
+    duration: float
+    width: int  # as displayed (rotation applied)
+    height: int
+    has_audio: bool
 
 
 class VideoProcessor(ABC):
     """Video backend working on local files. Raises MediaError on failure."""
 
     @abstractmethod
-    def duration(self, path: Path) -> float:
-        """Length of the media file at `path`, in seconds."""
-
-    @abstractmethod
-    def video_size(self, path: Path) -> tuple[int, int]:
-        """(width, height) of the video at `path`, as it is displayed (rotation applied)."""
+    def probe(self, path: Path) -> MediaInfo:
+        """Read a video's duration, size and audio. Raises InvalidMedia if it is not a playable video."""
 
     @abstractmethod
     def cut(

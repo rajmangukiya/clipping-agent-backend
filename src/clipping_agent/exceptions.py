@@ -32,3 +32,8 @@ class Conflict(AppError):
 class UnsupportedMediaType(AppError):
     status_code = HTTPStatus.UNSUPPORTED_MEDIA_TYPE
     error_code = "UNSUPPORTED_MEDIA_TYPE"
+
+
+class UnprocessableContent(AppError):
+    status_code = HTTPStatus.UNPROCESSABLE_ENTITY
+    error_code = "UNPROCESSABLE_CONTENT"

@@ -11,6 +11,7 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from clipping_agent.clients.captions.exceptions import CaptionError
+from clipping_agent.clients.downloader.exceptions import DownloadError, SourceRejected
 from clipping_agent.clients.llm.exceptions import LLMError
 from clipping_agent.clients.media.exceptions import MediaError
 from clipping_agent.clients.speech_to_text.exceptions import SpeechToTextError
@@ -88,6 +89,13 @@ async def handle_media_error(request: Request, exc: MediaError) -> JSONResponse:
     return error_response(HTTPStatus.INTERNAL_SERVER_ERROR, "MEDIA_ERROR", str(exc))
 
 
+async def handle_download_error(request: Request, exc: DownloadError) -> JSONResponse:
+    if isinstance(exc, SourceRejected):
+        return error_response(HTTPStatus.UNPROCESSABLE_ENTITY, "SOURCE_REJECTED", str(exc))
+    _log_server_error(request, exc, HTTPStatus.BAD_GATEWAY)
+    return error_response(HTTPStatus.BAD_GATEWAY, "DOWNLOAD_ERROR", str(exc))
+
+
 async def handle_database_error(request: Request, exc: SQLAlchemyError) -> JSONResponse:
     if isinstance(exc, OperationalError):  # cannot connect, connection dropped, timeout
         status, code, message = HTTPStatus.SERVICE_UNAVAILABLE, "DATABASE_UNAVAILABLE", "Database is unavailable"
@@ -146,6 +154,7 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(LLMError, handle_llm_error)
     app.add_exception_handler(MediaError, handle_media_error)
     app.add_exception_handler(CaptionError, handle_caption_error)
+    app.add_exception_handler(DownloadError, handle_download_error)
     app.add_exception_handler(SQLAlchemyError, handle_database_error)
     app.add_exception_handler(RequestValidationError, handle_validation_error)
     app.add_exception_handler(StarletteHTTPException, handle_http_exception)

@@ -5,7 +5,14 @@ from fastapi import APIRouter, Form, Query, status
 
 from clipping_agent.schemas import SuccessResponse
 from clipping_agent.videos.dependencies import VideoServiceDep
-from clipping_agent.videos.schemas import VideoDeleted, VideoListParams, VideoOut, VideoPage, VideoUploadForm
+from clipping_agent.videos.schemas import (
+    VideoDeleted,
+    VideoImportRequest,
+    VideoListParams,
+    VideoOut,
+    VideoPage,
+    VideoUploadForm,
+)
 
 router = APIRouter(prefix="/videos", tags=["videos"])
 
@@ -16,6 +23,12 @@ def upload_video(
     service: VideoServiceDep,
 ) -> SuccessResponse[VideoOut]:
     return SuccessResponse(data=service.upload(form))
+
+
+@router.post("/from-url", status_code=status.HTTP_201_CREATED)
+def import_video(request: VideoImportRequest, service: VideoServiceDep) -> SuccessResponse[VideoOut]:
+    """Download a video from a link (YouTube for now) and store it like an upload. Waits for the download."""
+    return SuccessResponse(data=service.import_from_url(request))
 
 
 @router.get("")
