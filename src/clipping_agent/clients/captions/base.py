@@ -1,28 +1,8 @@
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 
-
-@dataclass(frozen=True, slots=True)
-class CaptionWord:
-    text: str
-    start: float  # seconds from the start of the video
-    end: float
-
-
-@dataclass(frozen=True, slots=True)
-class CaptionStyle:
-    font: str
-    # fraction of the video's shorter side
-    font_scale: float
-    # fraction of the video's height
-    bottom_margin: float
-    text_color: str
-    highlight_color: str
-    highlight_words: bool
-    uppercase: bool
-    max_words_per_line: int
+from clipping_agent.clients.captions.schemas import CaptionWord
 
 
 class CaptionGenerator(ABC):

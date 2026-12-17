@@ -4,7 +4,7 @@ from datetime import datetime
 from sqlalchemy import DateTime, Enum, Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
-from clipping_agent.clips.constants import ClipStatus
+from clipping_agent.clips.constants import ClipAspect, ClipStatus
 from clipping_agent.database import Base
 
 
@@ -27,4 +27,8 @@ class Clip(Base):
         server_default=ClipStatus.SUGGESTED.value,
     )
     storage_key: Mapped[str | None] = mapped_column(String(512), unique=True)
+    # shape of the stored file; null until rendered
+    aspect: Mapped[ClipAspect | None] = mapped_column(
+        Enum(ClipAspect, native_enum=False, length=20, values_callable=lambda e: [m.value for m in e])
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

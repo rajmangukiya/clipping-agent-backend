@@ -1,14 +1,7 @@
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
 from pathlib import Path
 
-
-@dataclass(frozen=True, slots=True)
-class MediaInfo:
-    duration: float
-    width: int  # as displayed (rotation applied)
-    height: int
-    has_audio: bool
+from clipping_agent.clients.media.schemas import Crop, MediaInfo
 
 
 class VideoProcessor(ABC):
@@ -25,6 +18,7 @@ class VideoProcessor(ABC):
         dest: Path,
         start: float,
         end: float,
+        crop: Crop | None = None,
         subtitles: Path | None = None,
     ) -> None:
-        """Cut `source` to `dest` (.mp4), burning in `subtitles` (timed from the cut's start) if given."""
+        """Cut `source` to `dest` (.mp4), optionally cropped, burning in `subtitles` (timed from the cut's start, sized for the output)."""

@@ -1,21 +1,10 @@
 from collections.abc import Sequence
-from dataclasses import dataclass
 
-from clipping_agent.clients.captions.base import CaptionWord
+from clipping_agent.clients.captions.schemas import CaptionLine, CaptionWord
 
 MAX_GAP_SECONDS = 0.6
 HOLD_SECONDS = 0.4
 LINE_ENDINGS = (".", "?", "!")
-
-
-@dataclass(frozen=True, slots=True)
-class CaptionLine:
-    words: tuple[CaptionWord, ...]
-    end: float
-
-    @property
-    def start(self) -> float:
-        return self.words[0].start
 
 
 def group_into_lines(words: Sequence[CaptionWord], max_words_per_line: int) -> tuple[CaptionLine, ...]:

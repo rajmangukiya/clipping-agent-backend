@@ -11,6 +11,7 @@ from clipping_agent.clients.media.base import VideoProcessor
 from clipping_agent.clients.media.factory import get_video_processor
 from clipping_agent.clients.storage.base import Storage
 from clipping_agent.clients.storage.factory import get_storage
+from clipping_agent.clips.constants import ClipAspect
 from clipping_agent.clips.repository import ClipRepository
 from clipping_agent.clips.service import ClipRules, ClipService
 from clipping_agent.config import Settings, get_settings
@@ -41,7 +42,8 @@ def get_clip_service(
         storage,
         video_processor,
         settings.download_url_expiry_seconds,
-        caption_generator,
+        default_aspect=ClipAspect(settings.clip_aspect),
+        caption_generator=caption_generator,
     )
 
 

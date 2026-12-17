@@ -2,6 +2,7 @@ import uuid
 
 from fastapi import APIRouter
 
+from clipping_agent.clips.constants import ClipAspect
 from clipping_agent.clips.dependencies import ClipServiceDep
 from clipping_agent.clips.schemas import ClipList, ClipOut
 from clipping_agent.schemas import SuccessResponse
@@ -22,9 +23,15 @@ def list_clips(video_id: uuid.UUID, service: ClipServiceDep) -> SuccessResponse[
 
 
 @router.post("/clips/{clip_id}/render")
-def render_clip(clip_id: uuid.UUID, service: ClipServiceDep, force: bool = False) -> SuccessResponse[ClipOut]:
-    """Cut the clip into its own video file. `?force=true` re-renders and replaces the stored file."""
-    return SuccessResponse(data=service.render(clip_id, force=force))
+def render_clip(
+    clip_id: uuid.UUID,
+    service: ClipServiceDep,
+    aspect: ClipAspect | None = None,
+    force: bool = False,
+) -> SuccessResponse[ClipOut]:
+    """Cut the clip into its own video file. `?aspect=9:16` centre-crops to vertical, `original` keeps the
+    source shape (default: CLIP_ASPECT). `?force=true` re-renders and replaces the stored file."""
+    return SuccessResponse(data=service.render(clip_id, aspect=aspect, force=force))
 
 
 @router.get("/clips/{clip_id}")

@@ -2,13 +2,8 @@ import threading
 
 from faster_whisper import WhisperModel
 
-from clipping_agent.clients.speech_to_text.base import (
-    AudioSource,
-    Segment,
-    SpeechToText,
-    Transcript,
-    Word,
-)
+from clipping_agent.clients.speech_to_text.base import SpeechToText
+from clipping_agent.clients.speech_to_text.schemas import AudioSource, Segment, Transcript, Word
 from clipping_agent.clients.speech_to_text.exceptions import SpeechToTextError
 
 

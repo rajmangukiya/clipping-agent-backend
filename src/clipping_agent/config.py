@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     clip_min_seconds: float = Field(default=15, gt=0)
     clip_max_seconds: float = Field(default=60, gt=0)
     clip_max_count: int = Field(default=5, ge=1, le=20)
+    # render shape when the request does not say: "9:16" centre-crops to vertical
+    clip_aspect: Literal["original", "9:16"] = "9:16"
 
     ffmpeg_path: str = "ffmpeg"
     ffprobe_path: str = "ffprobe"

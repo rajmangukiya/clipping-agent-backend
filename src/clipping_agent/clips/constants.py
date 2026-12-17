@@ -1,6 +1,16 @@
 from enum import StrEnum
 
 
+class ClipAspect(StrEnum):
+    ORIGINAL = "original"
+    VERTICAL = "9:16"
+
+
+# Shorts / Reels / TikTok size
+VERTICAL_OUTPUT_WIDTH = 1080
+VERTICAL_OUTPUT_HEIGHT = 1920
+
+
 class ClipStatus(StrEnum):
     SUGGESTED = "suggested"
     RENDERED = "rendered"

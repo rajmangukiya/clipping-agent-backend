@@ -7,7 +7,8 @@ from urllib.parse import urlparse
 
 import yt_dlp
 
-from clipping_agent.clients.downloader.base import DownloadedVideo, VideoDownloader
+from clipping_agent.clients.downloader.base import VideoDownloader
+from clipping_agent.clients.downloader.schemas import DownloadedVideo
 from clipping_agent.clients.downloader.exceptions import DownloadError, SourceRejected
 
 logger = logging.getLogger(__name__)

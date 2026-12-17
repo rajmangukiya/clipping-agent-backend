@@ -2,9 +2,10 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
-from clipping_agent.clients.captions.base import CaptionGenerator, CaptionStyle, CaptionWord
+from clipping_agent.clients.captions.base import CaptionGenerator
 from clipping_agent.clients.captions.exceptions import CaptionError
-from clipping_agent.clients.captions.lines import CaptionLine, group_into_lines
+from clipping_agent.clients.captions.lines import group_into_lines
+from clipping_agent.clients.captions.schemas import CaptionLine, CaptionStyle, CaptionWord
 
 _HEX_COLOR = re.compile(r"^#([0-9A-Fa-f]{6})$")
 

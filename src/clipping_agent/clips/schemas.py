@@ -3,7 +3,7 @@ from datetime import datetime
 
 from pydantic import ConfigDict, Field, computed_field
 
-from clipping_agent.clips.constants import ClipStatus
+from clipping_agent.clips.constants import ClipAspect, ClipStatus
 from clipping_agent.schemas import AppModel
 
 
@@ -20,6 +20,7 @@ class ClipOut(AppModel):
     text: str
     model: str
     status: ClipStatus
+    aspect: ClipAspect | None = Field(description="Shape of the rendered file; null until rendered")
     url: str | None = Field(description="Temporary download URL; null until the clip is rendered")
     created_at: datetime
 

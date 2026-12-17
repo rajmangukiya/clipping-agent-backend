@@ -3,7 +3,8 @@ import re
 import subprocess
 from pathlib import Path
 
-from clipping_agent.clients.media.base import MediaInfo, VideoProcessor
+from clipping_agent.clients.media.base import VideoProcessor
+from clipping_agent.clients.media.schemas import Crop, MediaInfo
 from clipping_agent.clients.media.exceptions import InvalidMedia, MediaError
 
 _TIMEOUT_BASE_SECONDS = 60
@@ -61,6 +62,7 @@ class FfmpegVideoProcessor(VideoProcessor):
         dest: Path,
         start: float,
         end: float,
+        crop: Crop | None = None,
         subtitles: Path | None = None,
     ) -> None:
         if end <= start:
@@ -69,6 +71,13 @@ class FfmpegVideoProcessor(VideoProcessor):
         duration = end - start
         video_filters: list[str] = []
         workdir = dest.parent
+        if crop is not None:
+            # crop before subtitles so captions are laid out on the final frame
+            video_filters += [
+                f"crop={crop.width}:{crop.height}:{crop.x}:{crop.y}",
+                f"scale={crop.output_width}:{crop.output_height}:flags=lanczos",
+                "setsar=1",
+            ]
         if subtitles is not None:
             if not subtitles.is_file():
                 raise MediaError(f"Subtitle file not found: {subtitles}")

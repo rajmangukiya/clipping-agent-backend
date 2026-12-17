@@ -6,19 +6,25 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from clipping_agent.clients.llm.base import LLM
-from clipping_agent.clients.captions.base import CaptionGenerator, CaptionWord
+from clipping_agent.clients.captions.base import CaptionGenerator
+from clipping_agent.clients.captions.schemas import CaptionWord
 from clipping_agent.clients.media.base import VideoProcessor
+from clipping_agent.clients.media.schemas import Crop
 from clipping_agent.clients.storage.base import Storage, StorageFolder
 from clipping_agent.clients.storage.exceptions import StorageError
 from clipping_agent.clips.constants import (
     CLIP_END_PADDING_SECONDS,
     CLIP_START_PADDING_SECONDS,
     CLIP_TITLE_MAX_LENGTH,
-    ClipStatus,
     MAX_SCORE,
     MIN_SCORE,
+    VERTICAL_OUTPUT_HEIGHT,
+    VERTICAL_OUTPUT_WIDTH,
+    ClipAspect,
+    ClipStatus,
 )
 from clipping_agent.clips.exceptions import ClipNotFound, TranscriptRequired
+from clipping_agent.clips.framing import centre_crop
 from clipping_agent.clips.models import Clip
 from clipping_agent.clips.prompts import SYSTEM_PROMPT, ClipPick, ClipPicks, build_prompt
 from clipping_agent.clips.repository import ClipRepository
@@ -56,6 +62,7 @@ class ClipService:
         storage: Storage,
         video_processor: VideoProcessor,
         url_expiry_seconds: int,
+        default_aspect: ClipAspect = ClipAspect.VERTICAL,
         caption_generator: CaptionGenerator | None = None,
     ) -> None:
         self._repo = repo
@@ -66,6 +73,7 @@ class ClipService:
         self._storage = storage
         self._video_processor = video_processor
         self._url_expiry_seconds = url_expiry_seconds
+        self._default_aspect = default_aspect
         self._caption_generator = caption_generator
 
     def suggest_for_video(self, video_id: uuid.UUID) -> ClipList:
@@ -108,10 +116,11 @@ class ClipService:
     def get(self, clip_id: uuid.UUID) -> ClipOut:
         return self._to_out(self._get_clip(clip_id))
 
-    def render(self, clip_id: uuid.UUID, force: bool = False) -> ClipOut:
-        """Render the clip; returns the stored file unless `force` is set."""
+    def render(self, clip_id: uuid.UUID, aspect: ClipAspect | None = None, force: bool = False) -> ClipOut:
+        """Render the clip; returns the stored file if it already has this aspect, unless `force` is set."""
+        aspect = aspect or self._default_aspect
         clip = self._get_clip(clip_id)
-        if clip.storage_key is not None and not force:
+        if clip.storage_key is not None and clip.aspect == aspect and not force:
             return self._to_out(clip)
         old_key = clip.storage_key
 
@@ -123,13 +132,19 @@ class ClipService:
             source = Path(tmp) / f"source{PurePosixPath(video.storage_key).suffix}"
             output = Path(tmp) / "clip.mp4"
             self._storage.download(video.storage_key, source)
-            subtitles = self._write_captions(clip, source, Path(tmp) / "captions.ass")
-            self._video_processor.cut(source, output, clip.start_seconds, clip.end_seconds, subtitles=subtitles)
+            info = self._video_processor.probe(source)
+            crop = self._crop(aspect, info.width, info.height)
+            width, height = (crop.output_width, crop.output_height) if crop else (info.width, info.height)
+            subtitles = self._write_captions(clip, width, height, Path(tmp) / "captions.ass")
+            self._video_processor.cut(
+                source, output, clip.start_seconds, clip.end_seconds, crop=crop, subtitles=subtitles
+            )
             with output.open("rb") as data:
                 key = self._storage.save(StorageFolder.CLIPS, data, content_type="video/mp4")
 
         clip.storage_key = key
         clip.status = ClipStatus.RENDERED
+        clip.aspect = aspect
         try:
             self._repo.save(clip)
         except Exception:
@@ -147,7 +162,13 @@ class ClipService:
                 logger.exception("Could not remove replaced clip file %s", old_key)
         return self._to_out(clip)
 
-    def _write_captions(self, clip: Clip, source: Path, dest: Path) -> Path | None:
+    @staticmethod
+    def _crop(aspect: ClipAspect, width: int, height: int) -> Crop | None:
+        if aspect is ClipAspect.ORIGINAL:
+            return None
+        return centre_crop(width, height, VERTICAL_OUTPUT_WIDTH, VERTICAL_OUTPUT_HEIGHT)
+
+    def _write_captions(self, clip: Clip, width: int, height: int, dest: Path) -> Path | None:
         if self._caption_generator is None:
             return None
         transcript = self._transcript_repo.get_by_video(clip.video_id)
@@ -157,8 +178,7 @@ class ClipService:
         words = self._caption_words(transcript.segments, clip.start_seconds, clip.end_seconds)
         if not words:
             return None
-        info = self._video_processor.probe(source)
-        self._caption_generator.write(words, info.width, info.height, dest)
+        self._caption_generator.write(words, width, height, dest)
         return dest
 
     @staticmethod
@@ -249,6 +269,7 @@ class ClipService:
             text=clip.text,
             model=clip.model,
             status=clip.status,
+            aspect=clip.aspect,
             url=url,
             created_at=clip.created_at,
         )

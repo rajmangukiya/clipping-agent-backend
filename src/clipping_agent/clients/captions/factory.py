@@ -1,7 +1,8 @@
 from functools import lru_cache
 
 from clipping_agent.clients.captions.ass_caption_generator import AssCaptionGenerator
-from clipping_agent.clients.captions.base import CaptionGenerator, CaptionStyle
+from clipping_agent.clients.captions.base import CaptionGenerator
+from clipping_agent.clients.captions.schemas import CaptionStyle
 from clipping_agent.config import get_settings
 
 
