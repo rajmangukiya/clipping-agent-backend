@@ -3,6 +3,8 @@ from typing import Annotated
 from fastapi import Depends
 from sqlalchemy.orm import Session
 
+from clipping_agent.clients.captions.base import CaptionGenerator
+from clipping_agent.clients.captions.factory import get_caption_generator
 from clipping_agent.clients.llm.base import LLM
 from clipping_agent.clients.llm.factory import get_llm
 from clipping_agent.clients.media.base import VideoProcessor
@@ -23,6 +25,7 @@ def get_clip_service(
     settings: Annotated[Settings, Depends(get_settings)],
     storage: Annotated[Storage, Depends(get_storage)],
     video_processor: Annotated[VideoProcessor, Depends(get_video_processor)],
+    caption_generator: Annotated[CaptionGenerator | None, Depends(get_caption_generator)],
 ) -> ClipService:
     rules = ClipRules(
         min_seconds=settings.clip_min_seconds,
@@ -38,6 +41,7 @@ def get_clip_service(
         storage,
         video_processor,
         settings.download_url_expiry_seconds,
+        caption_generator,
     )
 
 

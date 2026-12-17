@@ -59,6 +59,20 @@ class Settings(BaseSettings):
     # quality: lower = better and bigger; 18-23 is typical
     ffmpeg_crf: int = Field(default=20, ge=0, le=51)
 
+    # burned-in captions on rendered clips
+    captions_enabled: bool = True
+    # "highlight": the spoken word lights up; "plain": whole line in one colour
+    caption_style: Literal["highlight", "plain"] = "highlight"
+    caption_max_words: int = Field(default=3, ge=1, le=12)
+    caption_font: str = "Arial"
+    # font size as a fraction of the video's shorter side (0.075 -> 81px on 1080px)
+    caption_font_scale: float = Field(default=0.075, gt=0, le=0.3)
+    # distance from the bottom as a fraction of the height (keeps clear of app buttons)
+    caption_bottom_margin: float = Field(default=0.2, ge=0, le=0.9)
+    caption_text_color: str = Field(default="#FFFFFF", pattern=r"^#[0-9A-Fa-f]{6}$")
+    caption_highlight_color: str = Field(default="#FFE600", pattern=r"^#[0-9A-Fa-f]{6}$")
+    caption_uppercase: bool = False
+
     @model_validator(mode="after")
     def _clip_range_is_valid(self) -> Self:
         if self.clip_min_seconds >= self.clip_max_seconds:

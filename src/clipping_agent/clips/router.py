@@ -25,9 +25,13 @@ def list_clips(video_id: uuid.UUID, service: ClipServiceDep) -> SuccessResponse[
 
 # Plain `def`: download + ffmpeg + upload block for a while.
 @router.post("/clips/{clip_id}/render")
-def render_clip(clip_id: uuid.UUID, service: ClipServiceDep) -> SuccessResponse[ClipOut]:
-    """Cut the clip into its own video file and store it (returns the stored one if already rendered)."""
-    return SuccessResponse(data=service.render(clip_id))
+def render_clip(clip_id: uuid.UUID, service: ClipServiceDep, force: bool = False) -> SuccessResponse[ClipOut]:
+    """Cut the clip into its own video file and store it.
+
+    Returns the stored one if already rendered; `?force=true` renders again (e.g. after changing
+    the caption settings) and replaces the old file.
+    """
+    return SuccessResponse(data=service.render(clip_id, force=force))
 
 
 @router.get("/clips/{clip_id}")

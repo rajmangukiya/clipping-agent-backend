@@ -6,6 +6,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from clipping_agent.clients.llm.base import LLM
+from clipping_agent.clients.captions.base import CaptionGenerator, CaptionWord
 from clipping_agent.clients.media.base import VideoProcessor
 from clipping_agent.clients.storage.base import Storage, StorageFolder
 from clipping_agent.clients.storage.exceptions import StorageError
@@ -57,6 +58,7 @@ class ClipService:
         storage: Storage,
         video_processor: VideoProcessor,
         url_expiry_seconds: int,
+        caption_generator: CaptionGenerator | None = None,
     ) -> None:
         self._repo = repo
         self._video_repo = video_repo
@@ -66,6 +68,7 @@ class ClipService:
         self._storage = storage
         self._video_processor = video_processor
         self._url_expiry_seconds = url_expiry_seconds
+        self._caption_generator = caption_generator  # None: render without captions
 
     def suggest_for_video(self, video_id: uuid.UUID) -> ClipList:
         """Ask the LLM for the best clips (slow: seconds to a minute) unless they were already suggested."""
@@ -108,11 +111,16 @@ class ClipService:
     def get(self, clip_id: uuid.UUID) -> ClipOut:
         return self._to_out(self._get_clip(clip_id))
 
-    def render(self, clip_id: uuid.UUID) -> ClipOut:
-        """Cut the clip out of its video and store it (slow: about the clip's length) unless already done."""
+    def render(self, clip_id: uuid.UUID, force: bool = False) -> ClipOut:
+        """Cut the clip out of its video and store it (slow: about the clip's length).
+
+        Returns the stored file if the clip is already rendered, unless `force` is set
+        (e.g. to apply a new caption style): then it renders again and replaces the old file.
+        """
         clip = self._get_clip(clip_id)
-        if clip.storage_key is not None:
+        if clip.storage_key is not None and not force:
             return self._to_out(clip)
+        old_key = clip.storage_key
 
         video = self._video_repo.get(clip.video_id)
         if video is None:  # cannot happen while the foreign key holds, but don't assume
@@ -123,7 +131,8 @@ class ClipService:
             source = Path(tmp) / f"source{PurePosixPath(video.storage_key).suffix}"
             output = Path(tmp) / "clip.mp4"
             self._storage.download(video.storage_key, source)
-            self._video_processor.cut(source, output, clip.start_seconds, clip.end_seconds)
+            subtitles = self._write_captions(clip, source, Path(tmp) / "captions.ass")
+            self._video_processor.cut(source, output, clip.start_seconds, clip.end_seconds, subtitles=subtitles)
             with output.open("rb") as data:
                 key = self._storage.save(StorageFolder.CLIPS, data, content_type="video/mp4")
 
@@ -138,7 +147,44 @@ class ClipService:
             except StorageError:
                 logger.exception("Could not remove orphan clip file %s after a failed save", key)
             raise
+
+        if old_key is not None:
+            # The new file is saved and recorded; the old one is no longer referenced.
+            try:
+                self._storage.delete(old_key)
+            except StorageError:
+                logger.exception("Could not remove replaced clip file %s", old_key)
         return self._to_out(clip)
+
+    def _write_captions(self, clip: Clip, source: Path, dest: Path) -> Path | None:
+        """Write the clip's caption file to `dest` and return it, or None to render without captions."""
+        if self._caption_generator is None:
+            return None
+        transcript = self._transcript_repo.get_by_video(clip.video_id)
+        if transcript is None:
+            logger.warning("Clip %s rendered without captions: its video has no transcript", clip.id)
+            return None
+        words = self._caption_words(transcript.segments, clip.start_seconds, clip.end_seconds)
+        if not words:
+            return None  # nothing is said in this clip
+        width, height = self._video_processor.video_size(source)
+        self._caption_generator.write(words, width, height, dest)
+        return dest
+
+    @staticmethod
+    def _caption_words(segments: list[dict[str, Any]], clip_start: float, clip_end: float) -> list[CaptionWord]:
+        """The transcript words spoken inside the clip, timed from the clip's first frame."""
+        clip_length = clip_end - clip_start
+        return [
+            CaptionWord(
+                text=word["text"].strip(),
+                start=max(0.0, word["start"] - clip_start),
+                end=min(clip_length, word["end"] - clip_start),
+            )
+            for segment in segments
+            for word in segment["words"]
+            if word["text"].strip() and word["end"] > clip_start and word["start"] < clip_end
+        ]
 
     # --- turning the LLM's picks into clips ----------------------------------------------
 

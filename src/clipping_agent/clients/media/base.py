@@ -14,5 +14,20 @@ class VideoProcessor(ABC):
         """Length of the media file at `path`, in seconds."""
 
     @abstractmethod
-    def cut(self, source: Path, dest: Path, start: float, end: float) -> None:
-        """Write the part of `source` between `start` and `end` seconds to `dest` (an .mp4)."""
+    def video_size(self, path: Path) -> tuple[int, int]:
+        """(width, height) of the video at `path`, as it is displayed (rotation applied)."""
+
+    @abstractmethod
+    def cut(
+        self,
+        source: Path,
+        dest: Path,
+        start: float,
+        end: float,
+        subtitles: Path | None = None,
+    ) -> None:
+        """Write the part of `source` between `start` and `end` seconds to `dest` (an .mp4).
+
+        `subtitles`: a subtitle file (e.g. .ass) to burn into the picture, timed from the
+        start of the cut (0 = first frame of `dest`).
+        """

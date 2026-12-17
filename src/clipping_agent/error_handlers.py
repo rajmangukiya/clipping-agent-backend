@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from clipping_agent.clients.captions.exceptions import CaptionError
 from clipping_agent.clients.llm.exceptions import LLMError
 from clipping_agent.clients.media.exceptions import MediaError
 from clipping_agent.clients.speech_to_text.exceptions import SpeechToTextError
@@ -67,7 +68,7 @@ async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
     return error_response(exc.status_code, exc.error_code, exc.message, exc.details)
 
 
-# --- client errors (storage, speech-to-text, LLM, media) -------------------------------------------
+# --- client errors (storage, speech-to-text, LLM, media, captions) -------------------------------------------
 
 
 async def handle_storage_error(request: Request, exc: StorageError) -> JSONResponse:
@@ -88,6 +89,11 @@ async def handle_llm_error(request: Request, exc: LLMError) -> JSONResponse:
     # The LLM is an upstream service we depend on, like storage.
     _log_server_error(request, exc, HTTPStatus.BAD_GATEWAY)
     return error_response(HTTPStatus.BAD_GATEWAY, "LLM_ERROR", str(exc))
+
+
+async def handle_caption_error(request: Request, exc: CaptionError) -> JSONResponse:
+    _log_server_error(request, exc, HTTPStatus.INTERNAL_SERVER_ERROR)
+    return error_response(HTTPStatus.INTERNAL_SERVER_ERROR, "CAPTION_ERROR", str(exc))
 
 
 async def handle_media_error(request: Request, exc: MediaError) -> JSONResponse:
@@ -160,6 +166,7 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(SpeechToTextError, handle_speech_to_text_error)
     app.add_exception_handler(LLMError, handle_llm_error)
     app.add_exception_handler(MediaError, handle_media_error)
+    app.add_exception_handler(CaptionError, handle_caption_error)
     app.add_exception_handler(SQLAlchemyError, handle_database_error)
     app.add_exception_handler(RequestValidationError, handle_validation_error)
     app.add_exception_handler(StarletteHTTPException, handle_http_exception)
