@@ -3,7 +3,7 @@ from datetime import datetime
 
 from pydantic import ConfigDict, Field, computed_field
 
-from clipping_agent.clips.constants import ClipAspect, ClipStatus
+from clipping_agent.clips.constants import ClipAspect, ClipFraming, ClipStatus
 from clipping_agent.schemas import AppModel
 
 
@@ -21,6 +21,9 @@ class ClipOut(AppModel):
     model: str
     status: ClipStatus
     aspect: ClipAspect | None = Field(description="Shape of the rendered file; null until rendered")
+    framing: ClipFraming | None = Field(
+        description="How the 9:16 crop was placed: following faces, or centred (no face found / face tracking off)"
+    )
     url: str | None = Field(description="Temporary download URL; null until the clip is rendered")
     created_at: datetime
 

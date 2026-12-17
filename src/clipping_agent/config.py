@@ -45,6 +45,15 @@ class Settings(BaseSettings):
     clip_max_count: int = Field(default=5, ge=1, le=20)
     # render shape when the request does not say: "9:16" centre-crops to vertical
     clip_aspect: Literal["original", "9:16"] = "9:16"
+    # how 9:16 picks the crop: follow faces, or always the centre
+    clip_reframe: Literal["face", "centre"] = "face"
+    # frames checked for faces per second, and their width in pixels
+    clip_face_sample_fps: float = Field(default=5, gt=0, le=30)
+    clip_face_sample_width: int = Field(default=640, ge=160, le=1920)
+    # unset: downloaded once to ~/.cache/clipping-agent
+    face_model_path: Path | None = None
+    # detections below this are ignored: real faces score ~0.9, blurry shoulders and backs of heads ~0.6-0.75
+    face_min_score: float = Field(default=0.8, gt=0, lt=1)
 
     ffmpeg_path: str = "ffmpeg"
     ffprobe_path: str = "ffprobe"

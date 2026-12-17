@@ -6,6 +6,11 @@ class ClipAspect(StrEnum):
     VERTICAL = "9:16"
 
 
+class ClipFraming(StrEnum):
+    CENTRE = "centre"
+    FACE = "face"
+
+
 # Shorts / Reels / TikTok size
 VERTICAL_OUTPUT_WIDTH = 1080
 VERTICAL_OUTPUT_HEIGHT = 1920

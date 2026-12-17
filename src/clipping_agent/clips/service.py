@@ -1,15 +1,18 @@
 import logging
 import tempfile
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from clipping_agent.clients.llm.base import LLM
 from clipping_agent.clients.captions.base import CaptionGenerator
 from clipping_agent.clients.captions.schemas import CaptionWord
+from clipping_agent.clients.face_detection.base import FaceDetector
+from clipping_agent.clients.face_detection.exceptions import FaceDetectionError
 from clipping_agent.clients.media.base import VideoProcessor
-from clipping_agent.clients.media.schemas import Crop
+from clipping_agent.clients.media.exceptions import MediaError
+from clipping_agent.clients.media.schemas import Crop, MediaInfo
 from clipping_agent.clients.storage.base import Storage, StorageFolder
 from clipping_agent.clients.storage.exceptions import StorageError
 from clipping_agent.clips.constants import (
@@ -21,10 +24,11 @@ from clipping_agent.clips.constants import (
     VERTICAL_OUTPUT_HEIGHT,
     VERTICAL_OUTPUT_WIDTH,
     ClipAspect,
+    ClipFraming,
     ClipStatus,
 )
 from clipping_agent.clips.exceptions import ClipNotFound, TranscriptRequired
-from clipping_agent.clips.framing import centre_crop
+from clipping_agent.clips.framing import FaceSample, centre_crop, plan_face_crop
 from clipping_agent.clips.models import Clip
 from clipping_agent.clips.prompts import SYSTEM_PROMPT, ClipPick, ClipPicks, build_prompt
 from clipping_agent.clips.repository import ClipRepository
@@ -42,6 +46,13 @@ class ClipRules:
     min_seconds: float
     max_seconds: float
     max_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class FaceTracking:
+    detector: FaceDetector
+    sample_fps: float
+    sample_width: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +75,7 @@ class ClipService:
         url_expiry_seconds: int,
         default_aspect: ClipAspect = ClipAspect.VERTICAL,
         caption_generator: CaptionGenerator | None = None,
+        face_tracking: FaceTracking | None = None,
     ) -> None:
         self._repo = repo
         self._video_repo = video_repo
@@ -75,6 +87,7 @@ class ClipService:
         self._url_expiry_seconds = url_expiry_seconds
         self._default_aspect = default_aspect
         self._caption_generator = caption_generator
+        self._face_tracking = face_tracking
 
     def suggest_for_video(self, video_id: uuid.UUID) -> ClipList:
         self._ensure_video(video_id)
@@ -133,7 +146,7 @@ class ClipService:
             output = Path(tmp) / "clip.mp4"
             self._storage.download(video.storage_key, source)
             info = self._video_processor.probe(source)
-            crop = self._crop(aspect, info.width, info.height)
+            crop, framing = self._crop(clip, aspect, source, info)
             width, height = (crop.output_width, crop.output_height) if crop else (info.width, info.height)
             subtitles = self._write_captions(clip, width, height, Path(tmp) / "captions.ass")
             self._video_processor.cut(
@@ -145,6 +158,7 @@ class ClipService:
         clip.storage_key = key
         clip.status = ClipStatus.RENDERED
         clip.aspect = aspect
+        clip.framing = framing
         try:
             self._repo.save(clip)
         except Exception:
@@ -162,11 +176,46 @@ class ClipService:
                 logger.exception("Could not remove replaced clip file %s", old_key)
         return self._to_out(clip)
 
-    @staticmethod
-    def _crop(aspect: ClipAspect, width: int, height: int) -> Crop | None:
+    def _crop(
+        self, clip: Clip, aspect: ClipAspect, source: Path, info: MediaInfo
+    ) -> tuple[Crop | None, ClipFraming | None]:
         if aspect is ClipAspect.ORIGINAL:
-            return None
-        return centre_crop(width, height, VERTICAL_OUTPUT_WIDTH, VERTICAL_OUTPUT_HEIGHT)
+            return None, None
+        centre = centre_crop(info.width, info.height, VERTICAL_OUTPUT_WIDTH, VERTICAL_OUTPUT_HEIGHT)
+        if self._face_tracking is None or (centre.width, centre.height) == (info.width, info.height):
+            return centre, ClipFraming.CENTRE  # tracking off, or the whole frame already fits
+        try:
+            crop = self._face_crop(clip, source, info)
+        except (FaceDetectionError, MediaError):
+            # a centred clip beats a failed render
+            logger.exception("Face tracking failed for clip %s; using a centre crop", clip.id)
+            return centre, ClipFraming.CENTRE
+        if crop is None:
+            return centre, ClipFraming.CENTRE
+        return crop, ClipFraming.FACE
+
+    def _face_crop(self, clip: Clip, source: Path, info: MediaInfo) -> Crop | None:
+        tracking = self._face_tracking
+        samples = []
+        for frame in self._video_processor.sample_frames(
+            source, clip.start_seconds, clip.end_seconds, tracking.sample_fps, tracking.sample_width
+        ):
+            scale = info.width / frame.image.shape[1]  # sampled pixels -> source pixels
+            faces = tuple(
+                replace(f, x=f.x * scale, y=f.y * scale, width=f.width * scale, height=f.height * scale)
+                for f in tracking.detector.detect(frame.image)
+            )
+            samples.append(FaceSample(time=frame.time, faces=faces))
+        cuts = self._video_processor.scene_cuts(source, clip.start_seconds, clip.end_seconds)
+        return plan_face_crop(
+            info.width,
+            info.height,
+            VERTICAL_OUTPUT_WIDTH,
+            VERTICAL_OUTPUT_HEIGHT,
+            samples,
+            cuts,
+            duration=clip.end_seconds - clip.start_seconds,
+        )
 
     def _write_captions(self, clip: Clip, width: int, height: int, dest: Path) -> Path | None:
         if self._caption_generator is None:
@@ -270,6 +319,7 @@ class ClipService:
             model=clip.model,
             status=clip.status,
             aspect=clip.aspect,
+            framing=clip.framing,
             url=url,
             created_at=clip.created_at,
         )

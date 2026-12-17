@@ -12,6 +12,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from clipping_agent.clients.captions.exceptions import CaptionError
 from clipping_agent.clients.downloader.exceptions import DownloadError, SourceRejected
+from clipping_agent.clients.face_detection.exceptions import FaceDetectionError
 from clipping_agent.clients.llm.exceptions import LLMError
 from clipping_agent.clients.media.exceptions import MediaError
 from clipping_agent.clients.speech_to_text.exceptions import SpeechToTextError
@@ -84,6 +85,11 @@ async def handle_caption_error(request: Request, exc: CaptionError) -> JSONRespo
     return error_response(HTTPStatus.INTERNAL_SERVER_ERROR, "CAPTION_ERROR", str(exc))
 
 
+async def handle_face_detection_error(request: Request, exc: FaceDetectionError) -> JSONResponse:
+    _log_server_error(request, exc, HTTPStatus.INTERNAL_SERVER_ERROR)
+    return error_response(HTTPStatus.INTERNAL_SERVER_ERROR, "FACE_DETECTION_ERROR", str(exc))
+
+
 async def handle_media_error(request: Request, exc: MediaError) -> JSONResponse:
     _log_server_error(request, exc, HTTPStatus.INTERNAL_SERVER_ERROR)
     return error_response(HTTPStatus.INTERNAL_SERVER_ERROR, "MEDIA_ERROR", str(exc))
@@ -153,6 +159,7 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(SpeechToTextError, handle_speech_to_text_error)
     app.add_exception_handler(LLMError, handle_llm_error)
     app.add_exception_handler(MediaError, handle_media_error)
+    app.add_exception_handler(FaceDetectionError, handle_face_detection_error)
     app.add_exception_handler(CaptionError, handle_caption_error)
     app.add_exception_handler(DownloadError, handle_download_error)
     app.add_exception_handler(SQLAlchemyError, handle_database_error)

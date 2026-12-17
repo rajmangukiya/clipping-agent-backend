@@ -1,10 +1,13 @@
 import json
 import re
 import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
+import numpy as np
+
 from clipping_agent.clients.media.base import VideoProcessor
-from clipping_agent.clients.media.schemas import Crop, MediaInfo
+from clipping_agent.clients.media.schemas import Crop, MediaInfo, SampledFrame
 from clipping_agent.clients.media.exceptions import InvalidMedia, MediaError
 
 _TIMEOUT_BASE_SECONDS = 60
@@ -12,6 +15,8 @@ _TIMEOUT_PER_CLIP_SECOND = 10
 _PROBE_TIMEOUT_SECONDS = 60
 _CUT_TOLERANCE_SECONDS = 0.5
 _SAFE_FILE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+_CROP_PATH_FILE = "crop_path.cmd"
+_PTS_TIME = re.compile(r"pts_time:([0-9.]+)")
 
 
 class FfmpegVideoProcessor(VideoProcessor):
@@ -56,6 +61,53 @@ class FfmpegVideoProcessor(VideoProcessor):
             has_audio=any(s.get("codec_type") == "audio" for s in streams),
         )
 
+    def sample_frames(self, path: Path, start: float, end: float, fps: float, width: int) -> Iterator[SampledFrame]:
+        info = self.probe(path)
+        height = max(2, round(width * info.height / info.width / 2) * 2)
+        command = [
+            self._ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+            # -t before -i: stop reading the source at the end of the range
+            "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", "-i", str(path),
+            "-map", "0:v:0", "-vf", f"fps={fps},scale={width}:{height}",
+            "-f", "rawvideo", "-pix_fmt", "bgr24", "-",
+        ]  # fmt: skip
+        frame_size = width * height * 3
+        try:
+            process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        except FileNotFoundError as e:
+            raise MediaError(f"'{self._ffmpeg}' not found: install ffmpeg or set FFMPEG_PATH") from e
+        try:
+            index = 0
+            while True:
+                buffer = bytearray(frame_size)
+                if process.stdout.readinto(buffer) != frame_size:  # end of stream
+                    break
+                yield SampledFrame(time=index / fps, image=np.frombuffer(buffer, np.uint8).reshape(height, width, 3))
+                index += 1
+            stderr = process.stderr.read().decode(errors="replace").strip()
+            if process.wait() != 0:
+                details = " | ".join(stderr.splitlines()[-3:]) or "no error output"
+                raise MediaError(f"Sampling frames of {path.name} failed: {details}")
+        finally:
+            # the caller may stop early: never leave ffmpeg running
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
+    def scene_cuts(self, path: Path, start: float, end: float, threshold: float = 5.0) -> list[float]:
+        duration = end - start
+        command = [
+            self._ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin",
+            # -t before -i: as an output limit it is only checked on frames scdet lets through,
+            # so ffmpeg would keep decoding past the end until the next cut
+            "-ss", f"{start:.3f}", "-t", f"{duration:.3f}", "-i", str(path), "-map", "0:v:0",
+            # small frames are enough to see a cut, and much faster. Cuts score ~7-20, ordinary frames < 2.
+            "-vf", f"scale=320:-2,scdet=threshold={threshold}:sc_pass=1,metadata=print:file=-",
+            "-f", "null", "-",
+        ]  # fmt: skip
+        output = self._run(command, timeout=_TIMEOUT_BASE_SECONDS + duration * _TIMEOUT_PER_CLIP_SECOND)
+        return [t for t in (float(v) for v in _PTS_TIME.findall(output)) if t < duration]
+
     def cut(
         self,
         source: Path,
@@ -71,10 +123,19 @@ class FfmpegVideoProcessor(VideoProcessor):
         duration = end - start
         video_filters: list[str] = []
         workdir = dest.parent
+        if subtitles is not None:
+            workdir = subtitles.parent
+        crop_path_file = workdir / _CROP_PATH_FILE
         if crop is not None:
+            if not crop.path:
+                raise MediaError("Crop has no positions")
+            first = crop.path[0]
+            if len(crop.path) > 1:
+                crop_path_file.write_text(_crop_commands(crop))
+                video_filters.append(f"sendcmd=f={_CROP_PATH_FILE}")
             # crop before subtitles so captions are laid out on the final frame
             video_filters += [
-                f"crop={crop.width}:{crop.height}:{crop.x}:{crop.y}",
+                f"crop@reframe={crop.width}:{crop.height}:{first.x}:{first.y}",
                 f"scale={crop.output_width}:{crop.output_height}:flags=lanczos",
                 "setsar=1",
             ]
@@ -86,7 +147,6 @@ class FfmpegVideoProcessor(VideoProcessor):
                 raise MediaError(
                     f"Subtitle file name must use only letters, digits, '.', '_' or '-': {subtitles.name}"
                 )
-            workdir = subtitles.parent
             video_filters.append(f"subtitles=filename={subtitles.name}")
 
         command = [
@@ -104,7 +164,10 @@ class FfmpegVideoProcessor(VideoProcessor):
             "-movflags", "+faststart",
             str(dest.resolve()),
         ]  # fmt: skip
-        self._run(command, timeout=_TIMEOUT_BASE_SECONDS + duration * _TIMEOUT_PER_CLIP_SECOND, cwd=workdir)
+        try:
+            self._run(command, timeout=_TIMEOUT_BASE_SECONDS + duration * _TIMEOUT_PER_CLIP_SECOND, cwd=workdir)
+        finally:
+            crop_path_file.unlink(missing_ok=True)
 
         # ffmpeg exits 0 even when it writes an empty file, so check the output
         if not dest.is_file() or dest.stat().st_size == 0:
@@ -142,3 +205,19 @@ class FfmpegVideoProcessor(VideoProcessor):
             details = " | ".join((e.stderr or "").strip().splitlines()[-3:]) or "no error output"
             raise failure(f"{Path(command[0]).name} failed (exit code {e.returncode}): {details}") from e
         return result.stdout
+
+
+def _crop_commands(crop: Crop) -> str:
+    """sendcmd script: at each position, set x/y to an expression gliding to the next one (t = seconds)."""
+
+    def glide(a: int, b: int, t0: float, t1: float) -> str:
+        if a == b or t1 <= t0:
+            return str(a)
+        return f"{a}+({b - a})*(t-{t0:.3f})/{t1 - t0:.3f}"
+
+    lines = []
+    for current, following in zip(crop.path, (*crop.path[1:], crop.path[-1])):
+        x = glide(current.x, following.x, current.time, following.time)
+        y = glide(current.y, following.y, current.time, following.time)
+        lines.append(f"{current.time:.3f} crop@reframe x {x}, crop@reframe y {y};")
+    return "\n".join(lines) + "\n"
