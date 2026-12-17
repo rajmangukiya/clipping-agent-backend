@@ -13,7 +13,6 @@ _MISSING_CODES = {"404", "NoSuchKey", "NotFound"}
 
 
 def _reason(error: Exception) -> str:
-    """A short, safe description of a boto error, e.g. "AccessDenied: Access Denied"."""
     if isinstance(error, ClientError):
         info = error.response.get("Error", {})
         code, message = info.get("Code", "Unknown"), info.get("Message", "")
@@ -26,11 +25,8 @@ def _is_missing(error: Exception) -> bool:
 
 
 class S3Storage(Storage):
-    """Stores files in an AWS S3 bucket, as objects keyed "<folder>/<uuid><ext>"."""
-
     def __init__(self, bucket: str, region: str | None = None, profile: str | None = None) -> None:
         self._bucket = bucket
-        # profile=None -> boto3's normal lookup (env vars, [default] profile, IAM role)
         session = boto3.Session(profile_name=profile, region_name=region)
         self._client = session.client("s3")
 
@@ -57,7 +53,6 @@ class S3Storage(Storage):
         return response["Body"]
 
     def download(self, key: str, dest: Path) -> None:
-        """Streams the object to disk in parallel chunks (never fully in memory)."""
         try:
             self._client.download_file(self._bucket, key, str(dest))
         except _BOTO_ERRORS as e:
@@ -72,7 +67,6 @@ class S3Storage(Storage):
             raise StorageError("delete", key, _reason(e)) from e
 
     def get_url(self, key: str, expires_in: int) -> str:
-        """A presigned URL: anyone holding it can GET this one object until it expires."""
         try:
             return self._client.generate_presigned_url(
                 "get_object",

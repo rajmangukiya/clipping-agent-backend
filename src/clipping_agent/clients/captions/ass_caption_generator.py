@@ -1,5 +1,3 @@
-"""Captions as an ASS subtitle file: the styled-subtitle format that ffmpeg's libass draws."""
-
 import re
 from collections.abc import Sequence
 from pathlib import Path
@@ -30,10 +28,9 @@ def _ass_time(seconds: float) -> str:
 
 
 class AssCaptionGenerator(CaptionGenerator):
-    """Writes captions as an .ass file; the style comes from settings, the size from each video."""
+    """Writes captions as an .ass file (the format ffmpeg's libass draws)."""
 
     _STYLE_NAME = "Caption"
-    # outline thickness relative to the font size, and side margins relative to the width
     _OUTLINE_SCALE = 0.08
     _SIDE_MARGIN_SCALE = 0.06
 
@@ -41,7 +38,6 @@ class AssCaptionGenerator(CaptionGenerator):
         if style.max_words_per_line < 1:
             raise CaptionError("max_words_per_line must be at least 1")
         self._style = style
-        # Colours are checked once here, so a bad setting fails before any video work.
         self._text_color = _ass_color(style.text_color)
         self._highlight_color = _ass_color(style.highlight_color)
 
@@ -53,8 +49,6 @@ class AssCaptionGenerator(CaptionGenerator):
             dest.write_text(self._document(lines, width, height), encoding="utf-8")
         except OSError as e:
             raise CaptionError(f"Could not write captions to {dest}: {e.strerror or e}") from e
-
-    # --- document parts --------------------------------------------------------------------
 
     def _document(self, lines: tuple[CaptionLine, ...], width: int, height: int) -> str:
         events = [event for line in lines for event in self._line_events(line)]
@@ -91,13 +85,12 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if not self._style.highlight_words:
             return [self._dialogue(line.start, line.end, " ".join(words))]
 
-        # One event per word: the whole line, with the spoken word in the highlight colour.
-        # Each event lasts until the next word starts, so the line never flickers.
+        # One event per word, so the spoken word can be highlighted.
         events = []
         for i, word in enumerate(line.words):
             until = line.words[i + 1].start if i + 1 < len(line.words) else line.end
             if until <= word.start:
-                continue  # zero-length word (Whisper does this): the next event covers it
+                continue  # zero-length word: the next event covers it
             text = " ".join(
                 f"{{\\c{self._highlight_color}}}{w}{{\\r}}" if j == i else w for j, w in enumerate(words)
             )
@@ -108,6 +101,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         return f"Dialogue: 0,{_ass_time(start)},{_ass_time(end)},{self._STYLE_NAME},,0,0,0,,{text}"
 
     def _clean(self, text: str) -> str:
-        # "{", "}" and "\" are ASS markup: replace them so a word can never inject styling.
+        # "{", "}" and "\" are ASS markup
         text = text.replace("\\", "/").replace("{", "(").replace("}", ")").strip()
         return text.upper() if self._style.uppercase else text

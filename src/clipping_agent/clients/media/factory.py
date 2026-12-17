@@ -7,7 +7,6 @@ from clipping_agent.config import get_settings
 
 @lru_cache
 def get_video_processor() -> VideoProcessor:
-    """The one place that decides which video-processing backend the app uses."""
     settings = get_settings()
     return FfmpegVideoProcessor(
         ffmpeg_path=settings.ffmpeg_path,

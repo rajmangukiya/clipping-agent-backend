@@ -7,23 +7,12 @@ from typing import BinaryIO
 
 
 class StorageFolder(StrEnum):
-    """The only folders files can be stored in."""
-
     VIDEOS = "videos"
     CLIPS = "clips"
 
 
 class Storage(ABC):
-    """What every storage backend (local disk, S3, ...) must provide.
-
-    Storage owns naming: callers hand over bytes and get back a unique key.
-    Everything after that (get, delete, get_url) uses that key.
-    Anything the caller wants to remember about the file (original name, size, ...)
-    belongs in the caller's own records, not in the key.
-
-    Errors: every method raises StorageFileNotFound when a key has no file and
-    StorageError for any other failure, never the backend library's own exceptions.
-    """
+    """Storage backend: save() picks a new unique key. Raises StorageFileNotFound / StorageError."""
 
     @abstractmethod
     def save(self, folder: StorageFolder, data: BinaryIO, content_type: str | None = None) -> str:
@@ -47,6 +36,5 @@ class Storage(ABC):
 
     @staticmethod
     def _new_key(folder: StorageFolder, content_type: str | None) -> str:
-        """A fresh key like "videos/<uuid>.mp4"; the extension only helps humans and tools."""
         extension = (mimetypes.guess_extension(content_type) or "") if content_type else ""
         return f"{folder}/{uuid.uuid4()}{extension}"

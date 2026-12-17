@@ -7,7 +7,7 @@ from clipping_agent.clients.storage.exceptions import StorageError, StorageFileN
 
 
 class LocalStorage(Storage):
-    """Stores files on the local disk, under a single root folder. For development only."""
+    """Files on local disk under one root folder (development only)."""
 
     def __init__(self, root: Path | str) -> None:
         self._root = Path(root).resolve()
@@ -15,11 +15,10 @@ class LocalStorage(Storage):
 
     @staticmethod
     def _mkdir(folder: Path) -> None:
-        """Create `folder` and any missing parents; do nothing if it exists."""
         folder.mkdir(parents=True, exist_ok=True)
 
     def _full_path(self, key: str) -> Path:
-        """Turn a key into root/key and make sure it stays inside root."""
+        """root/key, refusing keys that escape the root."""
         full = (self._root / key).resolve()
         if not full.is_relative_to(self._root):
             raise StorageError("resolve", key, "key points outside the storage folder")
@@ -30,7 +29,7 @@ class LocalStorage(Storage):
         target = self._full_path(key)
         try:
             self._mkdir(target.parent)
-            # "xb" = create only: fails instead of overwriting if the file somehow exists.
+            # "xb": fail rather than overwrite
             with target.open("xb") as out:
                 shutil.copyfileobj(data, out)
         except OSError as e:
@@ -63,5 +62,4 @@ class LocalStorage(Storage):
             raise StorageError("delete", key, e.strerror or str(e)) from e
 
     def get_url(self, key: str, expires_in: int) -> str:
-        # A file:// URL only works on this machine; fine for local development.
         return self._full_path(key).as_uri()

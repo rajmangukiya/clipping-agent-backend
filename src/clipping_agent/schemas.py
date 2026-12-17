@@ -12,12 +12,7 @@ class AppModel(BaseModel):
     )
 
 
-# Every response body has one of these two shapes.
-
-
 class SuccessResponse[T](AppModel):
-    """{"status": "success", "data": ...}"""
-
     model_config = ConfigDict(frozen=True)
 
     status: Literal["success"] = "success"
@@ -32,8 +27,6 @@ class ErrorDetail(AppModel):
 
 
 class ErrorResponse(AppModel):
-    """{"status": "error", "error_code": "VIDEO_NOT_FOUND", "error": {"message": ..., "details": {...}}}"""
-
     model_config = ConfigDict(frozen=True)
 
     status: Literal["error"] = "error"

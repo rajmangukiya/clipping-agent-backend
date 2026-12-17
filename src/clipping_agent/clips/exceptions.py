@@ -11,8 +11,6 @@ class ClipNotFound(NotFound):
 
 
 class TranscriptRequired(Conflict):
-    """Clips are picked from the transcript, so the video must be transcribed first."""
-
     error_code = "TRANSCRIPT_REQUIRED"
 
     def __init__(self, video_id: uuid.UUID):

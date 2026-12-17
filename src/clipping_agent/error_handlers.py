@@ -1,9 +1,4 @@
-"""Turns every exception into an ErrorResponse with a fitting status code.
-
-Routers do not catch errors: services raise AppError subclasses, clients raise their
-own errors, libraries raise theirs, and the handlers below translate all of them here.
-Nothing reaches the client as a bare "Internal Server Error".
-"""
+"""Maps every exception to an ErrorResponse; routers never catch errors."""
 
 import logging
 from http import HTTPStatus
@@ -26,7 +21,6 @@ from clipping_agent.schemas import ErrorDetail, ErrorResponse
 
 logger = logging.getLogger(__name__)
 
-# For OpenAPI: every route can answer with an ErrorResponse.
 ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     "4XX": {"model": ErrorResponse, "description": "Client error"},
     "5XX": {"model": ErrorResponse, "description": "Server error"},
@@ -49,7 +43,7 @@ def _where(request: Request) -> str:
 
 
 def _debug_details(exc: Exception) -> dict[str, Any]:
-    """The raw exception, only when DEBUG=true (it can leak internals)."""
+    """Raw exception details, only when DEBUG=true."""
     if not get_settings().debug:
         return {}
     return {"exception": type(exc).__name__, "reason": str(exc)}
@@ -60,15 +54,9 @@ def _log_server_error(request: Request, exc: Exception, status: int) -> None:
         logger.error("%s failed with %s", _where(request), status, exc_info=exc)
 
 
-# --- our own errors -------------------------------------------------------------------
-
-
 async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
     _log_server_error(request, exc, exc.status_code)
     return error_response(exc.status_code, exc.error_code, exc.message, exc.details)
-
-
-# --- client errors (storage, speech-to-text, LLM, media, captions) -------------------------------------------
 
 
 async def handle_storage_error(request: Request, exc: StorageError) -> JSONResponse:
@@ -86,7 +74,6 @@ async def handle_speech_to_text_error(request: Request, exc: SpeechToTextError) 
 
 
 async def handle_llm_error(request: Request, exc: LLMError) -> JSONResponse:
-    # The LLM is an upstream service we depend on, like storage.
     _log_server_error(request, exc, HTTPStatus.BAD_GATEWAY)
     return error_response(HTTPStatus.BAD_GATEWAY, "LLM_ERROR", str(exc))
 
@@ -101,9 +88,6 @@ async def handle_media_error(request: Request, exc: MediaError) -> JSONResponse:
     return error_response(HTTPStatus.INTERNAL_SERVER_ERROR, "MEDIA_ERROR", str(exc))
 
 
-# --- database --------------------------------------------------------------------------
-
-
 async def handle_database_error(request: Request, exc: SQLAlchemyError) -> JSONResponse:
     if isinstance(exc, OperationalError):  # cannot connect, connection dropped, timeout
         status, code, message = HTTPStatus.SERVICE_UNAVAILABLE, "DATABASE_UNAVAILABLE", "Database is unavailable"
@@ -111,9 +95,6 @@ async def handle_database_error(request: Request, exc: SQLAlchemyError) -> JSONR
         status, code, message = HTTPStatus.INTERNAL_SERVER_ERROR, "DATABASE_ERROR", "Database query failed"
     _log_server_error(request, exc, status)
     return error_response(status, code, f"{message} while handling {_where(request)}", _debug_details(exc))
-
-
-# --- framework errors ------------------------------------------------------------------
 
 
 async def handle_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -135,7 +116,6 @@ async def handle_validation_error(request: Request, exc: RequestValidationError)
 
 
 async def handle_http_exception(request: Request, exc: StarletteHTTPException) -> JSONResponse:
-    """Raised by the framework itself: unknown URL, wrong method, ..."""
     if exc.status_code == HTTPStatus.NOT_FOUND:
         code, message = "ROUTE_NOT_FOUND", f"No endpoint matches {_where(request)}"
     elif exc.status_code == HTTPStatus.METHOD_NOT_ALLOWED:
@@ -150,7 +130,6 @@ async def handle_http_exception(request: Request, exc: StarletteHTTPException) -
 
 
 async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
-    """Last resort: a bug or an error nobody translated. Starlette logs the traceback."""
     return error_response(
         HTTPStatus.INTERNAL_SERVER_ERROR,
         "INTERNAL_ERROR",

@@ -4,17 +4,14 @@ from pydantic import BaseModel, ValidationError
 from clipping_agent.clients.llm.base import LLM
 from clipping_agent.clients.llm.exceptions import LLMError
 
-# On a policy decline, the API re-runs the request on a fallback model inside the same call.
+# re-runs the request on a fallback model if Claude declines it
 _FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
 class AnthropicLLM(LLM):
-    """Claude through the Anthropic SDK, with structured (Pydantic) output."""
-
     def __init__(self, model: str, effort: str, api_key: str | None = None) -> None:
         self._model = model
         self._effort = effort
-        # api_key=None -> SDK's normal lookup: ANTHROPIC_API_KEY env var or an `ant auth login` profile
         self._client = anthropic.Anthropic(api_key=api_key)
 
     @property

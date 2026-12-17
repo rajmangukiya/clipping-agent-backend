@@ -1,22 +1,17 @@
-"""Groups timed words into the lines shown on screen together (format-independent)."""
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 from clipping_agent.clients.captions.base import CaptionWord
 
-# A pause longer than this starts a new line, so a line never spans a silence.
 MAX_GAP_SECONDS = 0.6
-# How long a line stays up after its last word, unless the next line starts sooner.
 HOLD_SECONDS = 0.4
-# A word ending in one of these ends its line (end of a sentence or question).
 LINE_ENDINGS = (".", "?", "!")
 
 
 @dataclass(frozen=True, slots=True)
 class CaptionLine:
     words: tuple[CaptionWord, ...]
-    end: float  # when the line disappears (may be after its last word ends)
+    end: float
 
     @property
     def start(self) -> float:

@@ -29,7 +29,6 @@ class TranscriptService:
         self._speech_to_text = speech_to_text
 
     def create_for_video(self, video_id: uuid.UUID) -> TranscriptOut:
-        """Transcribe the video (slow: seconds to minutes) unless it already has a transcript."""
         video = self._video_repo.get(video_id)
         if video is None:
             raise VideoNotFound(video_id)

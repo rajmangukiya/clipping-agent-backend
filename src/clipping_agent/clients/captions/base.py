@@ -7,31 +7,26 @@ from pathlib import Path
 @dataclass(frozen=True, slots=True)
 class CaptionWord:
     text: str
-    start: float  # seconds from the start of the video the captions are for
+    start: float  # seconds from the start of the video
     end: float
 
 
 @dataclass(frozen=True, slots=True)
 class CaptionStyle:
     font: str
-    # font size as a fraction of the video's shorter side (0.075 -> 81px on 1080px)
+    # fraction of the video's shorter side
     font_scale: float
-    # distance of the captions from the bottom, as a fraction of the video's height
+    # fraction of the video's height
     bottom_margin: float
-    text_color: str  # "#RRGGBB"
-    highlight_color: str  # "#RRGGBB", colour of the word being spoken
-    # True: the spoken word lights up; False: the line is shown in one colour
+    text_color: str
+    highlight_color: str
     highlight_words: bool
     uppercase: bool
     max_words_per_line: int
 
 
 class CaptionGenerator(ABC):
-    """What every caption backend must provide: timed words in, a subtitle file out.
-
-    It decides how words are grouped into lines and how they look; burning the file
-    into a video is the media client's job. Any failure is raised as CaptionError.
-    """
+    """Timed words in, subtitle file out. Raises CaptionError on failure."""
 
     @abstractmethod
     def write(self, words: Sequence[CaptionWord], width: int, height: int, dest: Path) -> None:

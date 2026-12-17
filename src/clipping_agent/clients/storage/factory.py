@@ -8,7 +8,6 @@ from clipping_agent.config import get_settings
 
 @lru_cache
 def get_storage() -> Storage:
-    """The one place that decides which storage backend the app uses."""
     settings = get_settings()
 
     if settings.storage_backend == "s3":

@@ -25,8 +25,6 @@ class VideoOut(AppModel):
 
 
 class VideoListParams(AppModel):
-    """Query string for GET /videos (newest first)."""
-
     limit: int = Field(default=20, ge=1, le=100)
     offset: int = Field(default=0, ge=0)
 
@@ -38,3 +36,13 @@ class VideoPage(AppModel):
     total: int = Field(ge=0, description="Number of videos in total, across all pages")
     limit: int
     offset: int
+
+
+class VideoDeleted(AppModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: uuid.UUID
+    files_deleted: int = Field(ge=0, description="Video and clip files removed from storage")
+    files_not_deleted: list[str] = Field(
+        description="Storage keys that could not be removed (logged; safe to clean up later)"
+    )

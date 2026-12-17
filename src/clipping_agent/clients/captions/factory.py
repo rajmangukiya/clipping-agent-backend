@@ -7,7 +7,6 @@ from clipping_agent.config import get_settings
 
 @lru_cache
 def get_caption_generator() -> CaptionGenerator | None:
-    """The one place that decides how captions are made; None when captions are turned off."""
     settings = get_settings()
     if not settings.captions_enabled:
         return None

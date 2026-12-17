@@ -6,22 +6,15 @@ from pathlib import Path
 from clipping_agent.clients.media.base import VideoProcessor
 from clipping_agent.clients.media.exceptions import MediaError
 
-# Give up if encoding takes longer than this many seconds per second of clip (plus a base).
 _TIMEOUT_BASE_SECONDS = 60
 _TIMEOUT_PER_CLIP_SECOND = 10
 _PROBE_TIMEOUT_SECONDS = 60
-# How much shorter than requested a cut may come out (audio/video frame rounding).
 _CUT_TOLERANCE_SECONDS = 0.5
-# Subtitle file names allowed inside a filter expression (no characters ffmpeg treats as syntax).
 _SAFE_FILE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
 class FfmpegVideoProcessor(VideoProcessor):
-    """Runs the ffmpeg command-line tool.
-
-    Clips are re-encoded (not stream-copied): slower, but cuts land on the exact frame,
-    while a stream copy can only start at a keyframe, often seconds away.
-    """
+    """Runs ffmpeg/ffprobe. Re-encodes so cuts are frame-accurate (a stream copy snaps to keyframes)."""
 
     def __init__(
         self,
@@ -32,8 +25,8 @@ class FfmpegVideoProcessor(VideoProcessor):
     ) -> None:
         self._ffmpeg = ffmpeg_path
         self._ffprobe = ffprobe_path
-        self._preset = preset  # speed vs file size: ultrafast ... veryslow
-        self._crf = crf  # quality: lower = better and bigger (18-23 is typical)
+        self._preset = preset
+        self._crf = crf
 
     def duration(self, path: Path) -> float:
         command = [
@@ -46,7 +39,6 @@ class FfmpegVideoProcessor(VideoProcessor):
         try:
             return float(output)
         except ValueError:
-            # e.g. "N/A": the file has no playable streams
             raise MediaError(f"{path.name} has no readable duration (ffprobe said {output or 'nothing'!r})") from None
 
     def cut(
@@ -66,8 +58,7 @@ class FfmpegVideoProcessor(VideoProcessor):
         if subtitles is not None:
             if not subtitles.is_file():
                 raise MediaError(f"Subtitle file not found: {subtitles}")
-            # Filter arguments treat ":", "'", "," and backslashes as syntax. Instead of escaping,
-            # ffmpeg runs inside the subtitle file's folder and gets a plain bare name.
+            # ffmpeg filter syntax treats : ' , as special: run in the file's folder and pass a bare name
             if not _SAFE_FILE_NAME.match(subtitles.name):
                 raise MediaError(
                     f"Subtitle file name must use only letters, digits, '.', '_' or '-': {subtitles.name}"
@@ -82,19 +73,17 @@ class FfmpegVideoProcessor(VideoProcessor):
             "-ss", f"{start:.3f}",
             "-i", str(source.resolve()),
             "-t", f"{duration:.3f}",
-            # first video stream, first audio stream if there is one
             "-map", "0:v:0", "-map", "0:a:0?",
             *(["-vf", ",".join(video_filters)] if video_filters else []),
             "-c:v", "libx264", "-preset", self._preset, "-crf", str(self._crf),
-            "-pix_fmt", "yuv420p",  # plays everywhere (browsers, phones)
+            "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "160k",
-            "-movflags", "+faststart",  # metadata first, so playback starts before the download ends
+            "-movflags", "+faststart",
             str(dest.resolve()),
         ]  # fmt: skip
         self._run(command, timeout=_TIMEOUT_BASE_SECONDS + duration * _TIMEOUT_PER_CLIP_SECOND, cwd=workdir)
 
-        # ffmpeg exits 0 even when it writes an empty file (e.g. start is past the end of the video),
-        # so check what actually came out.
+        # ffmpeg exits 0 even when it writes an empty file, so check the output
         if not dest.is_file() or dest.stat().st_size == 0:
             raise MediaError(f"ffmpeg produced no output for {source.name} ({start:.2f}-{end:.2f}s)")
         try:
@@ -126,7 +115,6 @@ class FfmpegVideoProcessor(VideoProcessor):
         return (height, width) if abs(rotation) % 180 == 90 else (width, height)
 
     def _run(self, command: list[str], timeout: float, cwd: Path | None = None) -> str:
-        """Run a command and return its standard output."""
         try:
             result = subprocess.run(
                 command, check=True, capture_output=True, text=True, timeout=timeout, cwd=cwd
@@ -136,7 +124,6 @@ class FfmpegVideoProcessor(VideoProcessor):
         except subprocess.TimeoutExpired as e:
             raise MediaError(f"{Path(command[0]).name} timed out after {timeout:.0f}s") from e
         except subprocess.CalledProcessError as e:
-            # the last lines of ffmpeg's error output say what went wrong
             details = " | ".join((e.stderr or "").strip().splitlines()[-3:]) or "no error output"
             raise MediaError(f"{Path(command[0]).name} failed (exit code {e.returncode}): {details}") from e
         return result.stdout

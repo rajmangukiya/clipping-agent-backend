@@ -1,8 +1,4 @@
-"""What we ask the LLM, and the exact shape it must answer in.
-
-The LLM picks clips by segment number, never by timestamp: numbers are easy to check,
-and the service turns them into exact times using the transcript's word timestamps.
-"""
+"""LLM prompt and answer schema. The LLM picks segment numbers; the service turns them into times."""
 
 from typing import Any
 
@@ -10,8 +6,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class ClipPick(BaseModel):
-    """One clip, as the LLM answers it. Checked by the service before anything is stored."""
-
     model_config = ConfigDict(extra="forbid")
 
     start_segment: int = Field(description="Number of the first transcript segment in the clip")

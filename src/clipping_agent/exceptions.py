@@ -3,12 +3,7 @@ from typing import Any
 
 
 class AppError(Exception):
-    """Base for every error the app raises on purpose.
-
-    A subclass fixes the HTTP status and a stable, machine-readable error_code;
-    each instance carries a human message (what failed) and optional details.
-    error_handlers.py turns it into an ErrorResponse, so routers never catch these.
-    """
+    """Base for errors raised on purpose: subclasses set status_code and error_code."""
 
     status_code: HTTPStatus = HTTPStatus.INTERNAL_SERVER_ERROR
     error_code: str = "INTERNAL_ERROR"
@@ -17,9 +12,6 @@ class AppError(Exception):
         super().__init__(message)
         self.message = message
         self.details = details or {}
-
-
-# Generic kinds. Features subclass these and set their own error_code.
 
 
 class BadRequest(AppError):

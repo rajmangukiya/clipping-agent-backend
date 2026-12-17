@@ -7,8 +7,6 @@ from clipping_agent.transcripts.models import Transcript
 
 
 class TranscriptRepository:
-    """All database access for transcripts. No business rules here."""
-
     def __init__(self, session: Session) -> None:
         self._session = session
 

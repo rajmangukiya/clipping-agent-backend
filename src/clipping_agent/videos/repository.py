@@ -7,8 +7,6 @@ from clipping_agent.videos.models import Video
 
 
 class VideoRepository:
-    """All database access for videos. No business rules here."""
-
     def __init__(self, session: Session) -> None:
         self._session = session
 
@@ -17,6 +15,11 @@ class VideoRepository:
         self._session.commit()
         self._session.refresh(video)
         return video
+
+    def delete(self, video: Video) -> None:
+        """Deletes the video; the DB cascades to its transcript and clips."""
+        self._session.delete(video)
+        self._session.commit()
 
     def get(self, video_id: uuid.UUID) -> Video | None:
         return self._session.get(Video, video_id)

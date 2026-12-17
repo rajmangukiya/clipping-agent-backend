@@ -3,11 +3,7 @@ from pathlib import Path
 
 
 class VideoProcessor(ABC):
-    """What every video-processing backend (local ffmpeg, a remote service, ...) must provide.
-
-    Works on local files only: callers download from / upload to storage themselves.
-    Any failure is raised as MediaError, never the tool's own errors.
-    """
+    """Video backend working on local files. Raises MediaError on failure."""
 
     @abstractmethod
     def duration(self, path: Path) -> float:
@@ -26,8 +22,4 @@ class VideoProcessor(ABC):
         end: float,
         subtitles: Path | None = None,
     ) -> None:
-        """Write the part of `source` between `start` and `end` seconds to `dest` (an .mp4).
-
-        `subtitles`: a subtitle file (e.g. .ass) to burn into the picture, timed from the
-        start of the cut (0 = first frame of `dest`).
-        """
+        """Cut `source` to `dest` (.mp4), burning in `subtitles` (timed from the cut's start) if given."""

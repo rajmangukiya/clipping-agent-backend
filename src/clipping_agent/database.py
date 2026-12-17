@@ -16,8 +16,6 @@ NAMING_CONVENTION = {
 
 
 class Base(DeclarativeBase):
-    """Parent of every ORM model; its metadata is what Alembic compares against."""
-
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
@@ -26,6 +24,5 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 
 def get_db() -> Iterator[Session]:
-    """FastAPI dependency: one session per request, always closed afterwards."""
     with SessionLocal() as session:
         yield session

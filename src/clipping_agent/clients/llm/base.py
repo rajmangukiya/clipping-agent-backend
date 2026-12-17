@@ -4,16 +4,12 @@ from pydantic import BaseModel
 
 
 class LLM(ABC):
-    """What every LLM backend (Anthropic, ...) must provide.
-
-    The client is transport only: callers own the prompt and the output schema.
-    Any failure is raised as LLMError, never the provider SDK's own exceptions.
-    """
+    """LLM backend: callers own the prompt and output schema. Raises LLMError on failure."""
 
     @property
     @abstractmethod
     def model_name(self) -> str:
-        """Which model answers, e.g. "anthropic/claude-opus-5-5" (stored with results)."""
+        """Model id, e.g. "anthropic/claude-opus-5-5"."""
 
     @abstractmethod
     def generate[T: BaseModel](

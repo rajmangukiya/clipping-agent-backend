@@ -1,9 +1,5 @@
 class StorageError(Exception):
-    """The storage backend failed: network, permissions, missing bucket, full disk, ...
-
-    Plain Exception on purpose: clients know nothing about HTTP. The app's error
-    handlers decide which status code this becomes.
-    """
+    """The storage backend failed (network, permissions, disk, ...)."""
 
     def __init__(self, operation: str, key: str | None, reason: str) -> None:
         self.operation = operation
