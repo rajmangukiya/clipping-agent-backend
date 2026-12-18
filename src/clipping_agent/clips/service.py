@@ -56,6 +56,8 @@ class FaceTracking:
     sample_width: int
     # switch to whoever is talking when people sit too far apart for one window
     follow_speaker: bool = True
+    # a person must score this once in a shot to count (the detector itself returns weaker faces too)
+    min_score: float = 0.8
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,6 +229,7 @@ class ClipService:
             cuts,
             duration=clip.end_seconds - clip.start_seconds,
             speech=speech,
+            min_score=tracking.min_score,
         )
 
     def _clip_words(self, clip: Clip) -> list[CaptionWord] | None:

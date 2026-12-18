@@ -52,6 +52,7 @@ def get_clip_service(
             settings.clip_face_sample_fps,
             settings.clip_face_sample_width,
             follow_speaker=settings.clip_reframe == "speaker",
+            min_score=settings.face_min_score,
         )
         if face_detector
         else None,

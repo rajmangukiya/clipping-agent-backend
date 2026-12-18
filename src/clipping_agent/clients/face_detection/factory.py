@@ -11,4 +11,8 @@ def get_face_detector() -> FaceDetector | None:
     settings = get_settings()
     if settings.clip_reframe == "centre":
         return None
-    return YuNetFaceDetector(model_path=settings.face_model_path, score_threshold=settings.face_min_score)
+    # the stricter FACE_MIN_SCORE is applied per person by the clips feature
+    return YuNetFaceDetector(
+        model_path=settings.face_model_path,
+        score_threshold=min(settings.face_track_score, settings.face_min_score),
+    )

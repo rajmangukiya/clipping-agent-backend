@@ -37,7 +37,7 @@ APART_SHARE = 0.5
 class FaceSample:
     time: float  # seconds from the clip's start
     faces: tuple[FaceBox, ...]  # in source pixels
-    mouths: tuple[np.ndarray | None, ...] = field(default=())  # mouth patch per face, for speaker choice
+    mouths: tuple[np.ndarray | None, ...] = field(default=())  # mouth patch per face, for telling who talks
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,9 +67,11 @@ def plan_face_crop(
     cuts: Sequence[float],
     duration: float,
     speech: Sequence[tuple[float, float]] | None = None,
+    min_score: float = 0.0,
 ) -> FacePlan | None:
     """A window that follows the main face shot by shot, or whoever is talking when `speech` (word
-    times) is given and people sit too far apart to share the window. None if no face was found."""
+    times) is given and people sit too far apart to share the window. None if no face was found.
+    A person counts once one of their faces scores `min_score`; after that weaker detections of them count too."""
     crop_width, crop_height = _window_size(width, height, output_width, output_height)
     window = (crop_width, crop_height)
     frame = (width, height)
@@ -79,7 +81,7 @@ def plan_face_crop(
     path: list[CropPosition] = []
     found_any = followed_speaker = False
     for shot_start, shot_end in zip(boundaries, boundaries[1:]):
-        shot = [s for s in samples if shot_start <= s.time < shot_end]
+        shot = _confirmed_people([s for s in samples if shot_start <= s.time < shot_end], min_score)
         subjects, switches = _speaker_subjects(shot, window, speech) if speech else (None, [])
         followed_speaker = followed_speaker or subjects is not None
         # a switch between speakers is cut like a camera cut
@@ -118,9 +120,22 @@ def plan_face_crop(
 
 
 def _drop_small_faces(sample: FaceSample, frame_height: int) -> FaceSample:
-    keep = [i for i, f in enumerate(sample.faces) if f.height >= MIN_FACE_HEIGHT * frame_height]
-    mouths = tuple(sample.mouths[i] for i in keep) if sample.mouths else ()
-    return FaceSample(sample.time, tuple(sample.faces[i] for i in keep), mouths)
+    return _keep(sample, [i for i, f in enumerate(sample.faces) if f.height >= MIN_FACE_HEIGHT * frame_height])
+
+
+def _confirmed_people(shot: list[FaceSample], min_score: float) -> list[FaceSample]:
+    """Keep the faces of people seen clearly at least once in the shot. Someone side-on or in a cap
+    scores around the threshold and would flicker in and out; a blurry shoulder never scores high."""
+    if min_score <= 0:
+        return shot
+    track_ids = track_faces([s.faces for s in shot])
+    confirmed = {t for s, ids in zip(shot, track_ids) for f, t in zip(s.faces, ids) if f.score >= min_score}
+    return [_keep(s, [i for i, t in enumerate(ids) if t in confirmed]) for s, ids in zip(shot, track_ids)]
+
+
+def _keep(sample: FaceSample, index: list[int]) -> FaceSample:
+    mouths = tuple(sample.mouths[i] for i in index) if sample.mouths else ()
+    return FaceSample(sample.time, tuple(sample.faces[i] for i in index), mouths)
 
 
 def _speaker_subjects(
@@ -174,6 +189,10 @@ def _targets(
             face_x, face_y = (left + right) / 2, (top + bottom) / 2
         elif subject is not None:
             face_x, face_y = subject.centre_x, subject.centre_y
+        elif subjects is not None:
+            # the speaker was missed in this frame: hold on them rather than jump to someone else
+            targets.append(None)
+            continue
         else:
             # Biggest, surest face, but stay with the one already followed unless another clearly wins.
             def weight(f: FaceBox) -> float:

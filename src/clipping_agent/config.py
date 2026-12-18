@@ -52,8 +52,10 @@ class Settings(BaseSettings):
     clip_face_sample_width: int = Field(default=640, ge=160, le=1920)
     # unset: downloaded once to ~/.cache/clipping-agent
     face_model_path: Path | None = None
-    # detections below this are ignored: real faces score ~0.9, blurry shoulders and backs of heads ~0.6-0.75
+    # a person counts once they score this in a shot: real faces ~0.9, blurry shoulders and backs of heads ~0.6-0.75
     face_min_score: float = Field(default=0.8, gt=0, lt=1)
+    # after that, their weaker detections still count (side-on faces, caps): stops them flickering out
+    face_track_score: float = Field(default=0.6, gt=0, lt=1)
 
     ffmpeg_path: str = "ffmpeg"
     ffprobe_path: str = "ffprobe"

@@ -36,17 +36,20 @@ class SpeakerTimeline:
 
 
 def mouth_patch(image: np.ndarray, face: FaceBox) -> np.ndarray | None:
-    """The mouth area as a small, brightness-normalised grey patch; None without landmarks."""
+    """The lips and chin as a small, brightness-normalised grey patch, placed by the face's landmarks.
+
+    Only the mouth: subtracting eye-area movement to cancel head shakes also cancels animated
+    speakers, who move their head the most (tested on a 6-person podcast)."""
     if len(face.landmarks) < 5:
         return None
     (nose_x, nose_y), (right_x, right_y), (left_x, left_y) = face.landmarks[2], face.landmarks[3], face.landmarks[4]
     mouth_x, mouth_y = (right_x + left_x) / 2, (right_y + left_y) / 2
     half_width = max(abs(left_x - right_x), 1.0) * 0.8
     drop = max(mouth_y - nose_y, 1.0)  # nose-to-mouth distance: the region scales with the face
-    top, bottom = nose_y + 0.4 * drop, mouth_y + 1.1 * drop  # lips and chin, where talking shows
+    x0, y0, x1, y1 = mouth_x - half_width, nose_y + 0.4 * drop, mouth_x + half_width, mouth_y + 1.1 * drop
     height, width = image.shape[:2]
-    x0, x1 = int(max(0, mouth_x - half_width)), int(min(width, mouth_x + half_width))
-    y0, y1 = int(max(0, top)), int(min(height, bottom))
+    x0, x1 = int(max(0, x0)), int(min(width, x1))
+    y0, y1 = int(max(0, y0)), int(min(height, y1))
     if x1 - x0 < 4 or y1 - y0 < 4:
         return None
     region = image[y0:y1, x0:x1].astype(np.float32) @ np.array([0.114, 0.587, 0.299], dtype=np.float32)
@@ -166,11 +169,21 @@ def _timeline(times: Sequence[float], leaders: list[int | None]) -> SpeakerTimel
         else:
             runs.append((leader, time, time))
 
-    subject = runs[0][0]
+    # Start on the first clear lead, so a noisy first moment cannot win; a shot with no clear
+    # lead at all (short cutaways) goes to whoever led longest.
+    opening = next((i for i, (_, start, end) in enumerate(runs) if end - start >= MIN_LEAD_SECONDS), None)
+    if opening is None:
+        lead: dict[int, float] = {}
+        for leader, start, end in runs:
+            lead[leader] = lead.get(leader, 0.0) + end - start
+        first, later = max(lead, key=lambda leader: lead[leader]), []
+    else:
+        first, later = runs[opening][0], runs[opening + 1 :]
+    subject = first
     switches: list[float] = []
     changes: list[tuple[float, int]] = []
     last_switch = times[0]
-    for leader, start, end in runs[1:]:
+    for leader, start, end in later:
         if leader == subject or end - start < MIN_LEAD_SECONDS or start - last_switch < MIN_HOLD_SECONDS:
             continue
         # we plan after the fact, so cut where the new speaker's lead began, not 1.5 s later
@@ -179,7 +192,7 @@ def _timeline(times: Sequence[float], leaders: list[int | None]) -> SpeakerTimel
         changes.append((start, leader))
 
     subjects: list[int | None] = []
-    current, pending = runs[0][0], list(changes)
+    current, pending = first, list(changes)
     for time in times:
         while pending and time >= pending[0][0]:
             current = pending.pop(0)[1]
