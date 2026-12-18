@@ -9,6 +9,6 @@ from clipping_agent.config import get_settings
 def get_face_detector() -> FaceDetector | None:
     """None when CLIP_REFRAME=centre."""
     settings = get_settings()
-    if settings.clip_reframe != "face":
+    if settings.clip_reframe == "centre":
         return None
     return YuNetFaceDetector(model_path=settings.face_model_path, score_threshold=settings.face_min_score)

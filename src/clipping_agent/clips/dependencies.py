@@ -48,7 +48,10 @@ def get_clip_service(
         default_aspect=ClipAspect(settings.clip_aspect),
         caption_generator=caption_generator,
         face_tracking=FaceTracking(
-            face_detector, settings.clip_face_sample_fps, settings.clip_face_sample_width
+            face_detector,
+            settings.clip_face_sample_fps,
+            settings.clip_face_sample_width,
+            follow_speaker=settings.clip_reframe == "speaker",
         )
         if face_detector
         else None,

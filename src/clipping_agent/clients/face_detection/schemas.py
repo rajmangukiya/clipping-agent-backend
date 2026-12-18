@@ -10,6 +10,8 @@ class FaceBox:
     width: float
     height: float
     score: float  # 0..1
+    # (x, y) of: right eye, left eye, nose tip, right mouth corner, left mouth corner (the person's right/left)
+    landmarks: tuple[tuple[float, float], ...] = ()
 
     @property
     def centre_x(self) -> float:
@@ -18,3 +20,13 @@ class FaceBox:
     @property
     def centre_y(self) -> float:
         return self.y + self.height / 2
+
+    def scaled(self, factor: float) -> "FaceBox":
+        return FaceBox(
+            x=self.x * factor,
+            y=self.y * factor,
+            width=self.width * factor,
+            height=self.height * factor,
+            score=self.score,
+            landmarks=tuple((x * factor, y * factor) for x, y in self.landmarks),
+        )

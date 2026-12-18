@@ -55,16 +55,17 @@ class YuNetFaceDetector(FaceDetector):
         except Exception as e:  # onnxruntime raises its own untyped errors
             raise FaceDetectionError(f"YuNet failed on a {image.shape[1]}x{image.shape[0]} image: {e}") from e
 
-        boxes, scores = _decode(outputs, self._score_threshold)
+        boxes, scores, landmarks = _decode(outputs, self._score_threshold)
         keep = _nms(boxes, scores, self._nms_threshold)[: self._max_faces]
         return [
             FaceBox(
-                x=float(boxes[i, 0] / scale),
-                y=float(boxes[i, 1] / scale),
-                width=float(boxes[i, 2] / scale),
-                height=float(boxes[i, 3] / scale),
+                x=float(boxes[i, 0]),
+                y=float(boxes[i, 1]),
+                width=float(boxes[i, 2]),
+                height=float(boxes[i, 3]),
                 score=float(scores[i]),
-            )
+                landmarks=tuple((float(landmarks[i, 2 * k]), float(landmarks[i, 2 * k + 1])) for k in range(5)),
+            ).scaled(1 / scale)
             for i in keep
         ]
 
@@ -114,13 +115,16 @@ def _letterbox(image: np.ndarray) -> tuple[np.ndarray, float]:
     return padded.transpose(2, 0, 1)[np.newaxis], scale
 
 
-def _decode(outputs: dict[str, np.ndarray], score_threshold: float) -> tuple[np.ndarray, np.ndarray]:
-    """YuNet's anchor-free heads -> boxes (x, y, w, h) in 640-pixel input space, and scores."""
-    all_boxes, all_scores = [], []
+def _decode(
+    outputs: dict[str, np.ndarray], score_threshold: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """YuNet's anchor-free heads -> boxes (x, y, w, h), scores and 5 landmarks (x, y pairs), in input pixels."""
+    all_boxes, all_scores, all_landmarks = [], [], []
     for stride in _STRIDES:
         cls = outputs[f"cls_{stride}"][0, :, 0]
         obj = outputs[f"obj_{stride}"][0, :, 0]
         bbox = outputs[f"bbox_{stride}"][0]
+        kps = outputs[f"kps_{stride}"][0]
         scores = np.sqrt(np.clip(cls, 0, 1) * np.clip(obj, 0, 1))
         index = np.nonzero(scores >= score_threshold)[0]
         cols = _INPUT_SIZE // stride
@@ -132,7 +136,11 @@ def _decode(outputs: dict[str, np.ndarray], score_threshold: float) -> tuple[np.
         h = np.exp(b[:, 3]) * stride
         all_boxes.append(np.stack([centre_x - w / 2, centre_y - h / 2, w, h], axis=1))
         all_scores.append(scores[index])
-    return np.concatenate(all_boxes), np.concatenate(all_scores)
+        points = kps[index].copy()
+        points[:, 0::2] = (points[:, 0::2] + col[:, None]) * stride
+        points[:, 1::2] = (points[:, 1::2] + row[:, None]) * stride
+        all_landmarks.append(points)
+    return np.concatenate(all_boxes), np.concatenate(all_scores), np.concatenate(all_landmarks)
 
 
 def _nms(boxes: np.ndarray, scores: np.ndarray, threshold: float) -> list[int]:

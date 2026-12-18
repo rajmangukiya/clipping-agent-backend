@@ -1,7 +1,7 @@
 import logging
 import tempfile
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -28,7 +28,8 @@ from clipping_agent.clips.constants import (
     ClipStatus,
 )
 from clipping_agent.clips.exceptions import ClipNotFound, TranscriptRequired
-from clipping_agent.clips.framing import FaceSample, centre_crop, plan_face_crop
+from clipping_agent.clips.framing import FacePlan, FaceSample, centre_crop, plan_face_crop
+from clipping_agent.clips.speakers import mouth_patch
 from clipping_agent.clips.models import Clip
 from clipping_agent.clips.prompts import SYSTEM_PROMPT, ClipPick, ClipPicks, build_prompt
 from clipping_agent.clips.repository import ClipRepository
@@ -53,6 +54,8 @@ class FaceTracking:
     detector: FaceDetector
     sample_fps: float
     sample_width: int
+    # switch to whoever is talking when people sit too far apart for one window
+    follow_speaker: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,9 +149,10 @@ class ClipService:
             output = Path(tmp) / "clip.mp4"
             self._storage.download(video.storage_key, source)
             info = self._video_processor.probe(source)
-            crop, framing = self._crop(clip, aspect, source, info)
+            words = self._clip_words(clip)
+            crop, framing = self._crop(clip, aspect, source, info, words)
             width, height = (crop.output_width, crop.output_height) if crop else (info.width, info.height)
-            subtitles = self._write_captions(clip, width, height, Path(tmp) / "captions.ass")
+            subtitles = self._write_captions(clip, words, width, height, Path(tmp) / "captions.ass")
             self._video_processor.cut(
                 source, output, clip.start_seconds, clip.end_seconds, crop=crop, subtitles=subtitles
             )
@@ -177,7 +181,7 @@ class ClipService:
         return self._to_out(clip)
 
     def _crop(
-        self, clip: Clip, aspect: ClipAspect, source: Path, info: MediaInfo
+        self, clip: Clip, aspect: ClipAspect, source: Path, info: MediaInfo, words: list[CaptionWord] | None
     ) -> tuple[Crop | None, ClipFraming | None]:
         if aspect is ClipAspect.ORIGINAL:
             return None, None
@@ -185,27 +189,34 @@ class ClipService:
         if self._face_tracking is None or (centre.width, centre.height) == (info.width, info.height):
             return centre, ClipFraming.CENTRE  # tracking off, or the whole frame already fits
         try:
-            crop = self._face_crop(clip, source, info)
+            plan = self._face_crop(clip, source, info, words)
         except (FaceDetectionError, MediaError):
             # a centred clip beats a failed render
             logger.exception("Face tracking failed for clip %s; using a centre crop", clip.id)
             return centre, ClipFraming.CENTRE
-        if crop is None:
+        if plan is None:
             return centre, ClipFraming.CENTRE
-        return crop, ClipFraming.FACE
+        return plan.crop, ClipFraming.SPEAKER if plan.followed_speaker else ClipFraming.FACE
 
-    def _face_crop(self, clip: Clip, source: Path, info: MediaInfo) -> Crop | None:
+    def _face_crop(
+        self, clip: Clip, source: Path, info: MediaInfo, words: list[CaptionWord] | None
+    ) -> FacePlan | None:
         tracking = self._face_tracking
+        # who is talking needs the words' timing; without a transcript it falls back to the biggest face
+        speech = [(w.start, w.end) for w in words] if tracking.follow_speaker and words else None
         samples = []
         for frame in self._video_processor.sample_frames(
             source, clip.start_seconds, clip.end_seconds, tracking.sample_fps, tracking.sample_width
         ):
+            faces = tracking.detector.detect(frame.image)
             scale = info.width / frame.image.shape[1]  # sampled pixels -> source pixels
-            faces = tuple(
-                replace(f, x=f.x * scale, y=f.y * scale, width=f.width * scale, height=f.height * scale)
-                for f in tracking.detector.detect(frame.image)
+            samples.append(
+                FaceSample(
+                    time=frame.time,
+                    faces=tuple(f.scaled(scale) for f in faces),
+                    mouths=tuple(mouth_patch(frame.image, f) for f in faces) if speech else (),
+                )
             )
-            samples.append(FaceSample(time=frame.time, faces=faces))
         cuts = self._video_processor.scene_cuts(source, clip.start_seconds, clip.end_seconds)
         return plan_face_crop(
             info.width,
@@ -215,16 +226,24 @@ class ClipService:
             samples,
             cuts,
             duration=clip.end_seconds - clip.start_seconds,
+            speech=speech,
         )
 
-    def _write_captions(self, clip: Clip, width: int, height: int, dest: Path) -> Path | None:
-        if self._caption_generator is None:
-            return None
+    def _clip_words(self, clip: Clip) -> list[CaptionWord] | None:
+        """Words spoken in the clip, timed from its first frame; None if the video has no transcript."""
         transcript = self._transcript_repo.get_by_video(clip.video_id)
         if transcript is None:
+            return None
+        return self._caption_words(transcript.segments, clip.start_seconds, clip.end_seconds)
+
+    def _write_captions(
+        self, clip: Clip, words: list[CaptionWord] | None, width: int, height: int, dest: Path
+    ) -> Path | None:
+        if self._caption_generator is None:
+            return None
+        if words is None:
             logger.warning("Clip %s rendered without captions: its video has no transcript", clip.id)
             return None
-        words = self._caption_words(transcript.segments, clip.start_seconds, clip.end_seconds)
         if not words:
             return None
         self._caption_generator.write(words, width, height, dest)

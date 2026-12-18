@@ -1,10 +1,13 @@
 import math
 import statistics
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+import numpy as np
 
 from clipping_agent.clients.face_detection.schemas import FaceBox
 from clipping_agent.clients.media.schemas import Crop, CropPosition
+from clipping_agent.clips.speakers import choose_speakers, track_faces
 
 # faces smaller than this share of the frame height are background people or false hits
 MIN_FACE_HEIGHT = 0.04
@@ -20,18 +23,27 @@ FOLLOW_SECONDS = 0.5
 MAX_SPEED = 0.8
 # the first second of a shot decides where the camera starts
 OPENING_SECONDS = 1.0
-# window samples averaged on each side to remove jitter
-SMOOTHING_RADIUS = 2
+# camera positions averaged over this many seconds each side to remove jitter
+SMOOTHING_SECONDS = 0.4
 # in frames taller than the output, put the face this far down the window
 FACE_HEIGHT_IN_WINDOW = 0.4
 # a cut becomes a jump: the old position holds until just before it
 JUMP_SECONDS = 0.001
+# speakers are only chosen in shots where the faces are too far apart this often
+APART_SHARE = 0.5
 
 
 @dataclass(frozen=True, slots=True)
 class FaceSample:
     time: float  # seconds from the clip's start
     faces: tuple[FaceBox, ...]  # in source pixels
+    mouths: tuple[np.ndarray | None, ...] = field(default=())  # mouth patch per face, for speaker choice
+
+
+@dataclass(frozen=True, slots=True)
+class FacePlan:
+    crop: Crop
+    followed_speaker: bool  # True if some shot switched between speakers by who was talking
 
 
 def centre_crop(width: int, height: int, output_width: int, output_height: int) -> Crop:
@@ -54,65 +66,114 @@ def plan_face_crop(
     samples: Sequence[FaceSample],
     cuts: Sequence[float],
     duration: float,
-) -> Crop | None:
-    """A window that follows the main face, shot by shot; None if no face was found anywhere."""
+    speech: Sequence[tuple[float, float]] | None = None,
+) -> FacePlan | None:
+    """A window that follows the main face shot by shot, or whoever is talking when `speech` (word
+    times) is given and people sit too far apart to share the window. None if no face was found."""
     crop_width, crop_height = _window_size(width, height, output_width, output_height)
     window = (crop_width, crop_height)
     frame = (width, height)
+    samples = [_drop_small_faces(s, height) for s in samples]
 
     boundaries = [0.0, *sorted(c for c in set(cuts) if 0 < c < duration), duration]
     path: list[CropPosition] = []
-    found_any = False
+    found_any = followed_speaker = False
     for shot_start, shot_end in zip(boundaries, boundaries[1:]):
         shot = [s for s in samples if shot_start <= s.time < shot_end]
-        targets = _targets(shot, frame, window)
-        if any(t is not None for t in targets):
-            found_any = True
-            centres = _follow(shot, targets, window)
-        else:
-            centres = [(width / 2, height / 2)] * len(shot)
-        positions = [
-            CropPosition(time=s.time, x=x, y=y)
-            for s, (x, y) in zip(shot, (_clamp(c, frame, window) for c in centres))
-        ]
-        if not positions:  # shot shorter than one sample
-            continue
-        if path:
-            # hold the previous shot until the cut, then jump
-            path.append(CropPosition(max(shot_start - JUMP_SECONDS, path[-1].time), path[-1].x, path[-1].y))
-        path.append(CropPosition(shot_start, positions[0].x, positions[0].y))
-        path.extend(p for p in positions if p.time > shot_start)
+        subjects, switches = _speaker_subjects(shot, window, speech) if speech else (None, [])
+        followed_speaker = followed_speaker or subjects is not None
+        # a switch between speakers is cut like a camera cut
+        pieces = [shot_start, *switches, shot_end]
+        for piece_start, piece_end in zip(pieces, pieces[1:]):
+            index = [i for i, s in enumerate(shot) if piece_start <= s.time < piece_end]
+            piece = [shot[i] for i in index]
+            targets = _targets(piece, frame, window, [subjects[i] for i in index] if subjects else None)
+            if any(t is not None for t in targets):
+                found_any = True
+                centres = _follow(piece, targets, window)
+            else:
+                centres = [(width / 2, height / 2)] * len(piece)
+            positions = [
+                CropPosition(time=s.time, x=x, y=y)
+                for s, (x, y) in zip(piece, (_clamp(c, frame, window) for c in centres))
+            ]
+            if not positions:  # shorter than one sample
+                continue
+            if path:
+                # hold the previous position until the cut, then jump
+                path.append(CropPosition(max(piece_start - JUMP_SECONDS, path[-1].time), path[-1].x, path[-1].y))
+            path.append(CropPosition(piece_start, positions[0].x, positions[0].y))
+            path.extend(p for p in positions if p.time > piece_start)
 
     if not found_any or not path:
         return None
-    return Crop(
+    crop = Crop(
         width=crop_width,
         height=crop_height,
         output_width=output_width,
         output_height=output_height,
         path=_drop_still_points(path),
     )
+    return FacePlan(crop=crop, followed_speaker=followed_speaker)
+
+
+def _drop_small_faces(sample: FaceSample, frame_height: int) -> FaceSample:
+    keep = [i for i, f in enumerate(sample.faces) if f.height >= MIN_FACE_HEIGHT * frame_height]
+    mouths = tuple(sample.mouths[i] for i in keep) if sample.mouths else ()
+    return FaceSample(sample.time, tuple(sample.faces[i] for i in keep), mouths)
+
+
+def _speaker_subjects(
+    shot: Sequence[FaceSample], window: tuple[int, int], speech: Sequence[tuple[float, float]]
+) -> tuple[list[FaceBox | None] | None, list[float]]:
+    """The talking person's face per sample, and the switch times; (None, []) when the shot needs no choice."""
+    if not shot or not any(s.mouths for s in shot):
+        return None, []
+    apart = sum(1 for s in shot if len(s.faces) > 1 and not _fits(s.faces, window))
+    if apart < APART_SHARE * len(shot):
+        return None, []  # one person, or everyone fits: group framing already shows the speaker
+    track_ids = track_faces([s.faces for s in shot])
+    timeline = choose_speakers(
+        [s.time for s in shot], track_ids, [s.mouths or (None,) * len(s.faces) for s in shot], speech
+    )
+    if timeline is None:
+        return None, []
+    subjects = [
+        next((f for f, t in zip(s.faces, ids) if t == subject), None)
+        for s, ids, subject in zip(shot, track_ids, timeline.subjects)
+    ]
+    return subjects, timeline.switches
+
+
+def _fits(faces: Sequence[FaceBox], window: tuple[int, int]) -> bool:
+    left, right = min(f.x for f in faces), max(f.x + f.width for f in faces)
+    top, bottom = min(f.y for f in faces), max(f.y + f.height for f in faces)
+    return right - left <= GROUP_FIT * window[0] and bottom - top <= GROUP_FIT * window[1]
 
 
 def _targets(
-    shot: Sequence[FaceSample], frame: tuple[int, int], window: tuple[int, int]
+    shot: Sequence[FaceSample],
+    frame: tuple[int, int],
+    window: tuple[int, int],
+    subjects: Sequence[FaceBox | None] | None = None,
 ) -> list[tuple[float, float] | None]:
-    """Where each sample wants the window centred: the whole group if it fits, else the main face."""
-    width, height = frame
+    """Where each sample wants the window centred: the whole group if it fits, else the speaker
+    (`subjects`, when known), else the main face."""
     crop_width, crop_height = window
     targets: list[tuple[float, float] | None] = []
     previous: tuple[float, float] | None = None
-    for sample in shot:
-        faces = [f for f in sample.faces if f.height >= MIN_FACE_HEIGHT * height]
+    for i, sample in enumerate(shot):
+        faces = sample.faces
         if not faces:
             targets.append(None)
             continue
-        left = min(f.x for f in faces)
-        right = max(f.x + f.width for f in faces)
-        top = min(f.y for f in faces)
-        bottom = max(f.y + f.height for f in faces)
-        if right - left <= GROUP_FIT * crop_width and bottom - top <= GROUP_FIT * crop_height:
+        subject = subjects[i] if subjects else None
+        if _fits(faces, window):
+            left, right = min(f.x for f in faces), max(f.x + f.width for f in faces)
+            top, bottom = min(f.y for f in faces), max(f.y + f.height for f in faces)
             face_x, face_y = (left + right) / 2, (top + bottom) / 2
+        elif subject is not None:
+            face_x, face_y = subject.centre_x, subject.centre_y
         else:
             # Biggest, surest face, but stay with the one already followed unless another clearly wins.
             def weight(f: FaceBox) -> float:
@@ -151,7 +212,8 @@ def _follow(
                 limit = MAX_SPEED * size * dt
                 camera[axis] += max(-limit, min(limit, step))
         centres.append(tuple(camera))
-    return _smooth(centres)
+    step = statistics.median(b.time - a.time for a, b in zip(shot, shot[1:])) if len(shot) > 1 else 1.0
+    return _smooth(centres, radius=max(1, round(SMOOTHING_SECONDS / max(step, 1e-3))))
 
 
 def _fill_gaps(targets: list[tuple[float, float] | None]) -> list[tuple[float, float]]:
@@ -165,10 +227,10 @@ def _fill_gaps(targets: list[tuple[float, float] | None]) -> list[tuple[float, f
     return filled
 
 
-def _smooth(centres: list[tuple[float, float]]) -> list[tuple[float, float]]:
+def _smooth(centres: list[tuple[float, float]], radius: int) -> list[tuple[float, float]]:
     smoothed = []
     for i in range(len(centres)):
-        near = centres[max(0, i - SMOOTHING_RADIUS) : i + SMOOTHING_RADIUS + 1]
+        near = centres[max(0, i - radius) : i + radius + 1]
         smoothed.append((sum(c[0] for c in near) / len(near), sum(c[1] for c in near) / len(near)))
     return smoothed
 

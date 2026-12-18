@@ -79,9 +79,13 @@ class YtDlpDownloader(VideoDownloader):
     def _options(self, dest_dir: Path) -> dict[str, Any]:
         h = self._max_height
         return {
-            # mp4 first: it plays everywhere and needs no re-encode later
-            "format": f"bv*[height<={h}][ext=mp4]+ba[ext=m4a]/b[height<={h}][ext=mp4]/bv*[height<={h}]+ba/b",
+            # Plain https (DASH) first: YouTube's "Premium" HLS streams are ~3x bigger and download
+            # piece by piece. At equal resolution prefer H.264: usually smallest, fastest to decode.
+            "format": f"bv*[height<={h}][protocol=https]+ba/b[height<={h}]/bv*+ba/b",
+            "format_sort": [f"res:{h}", "vcodec:h264"],
             "merge_output_format": "mp4",
+            # for sources that only offer HLS / fragmented streams
+            "concurrent_fragment_downloads": 8,
             "outtmpl": str(dest_dir / "video.%(ext)s"),
             "ffmpeg_location": self._ffmpeg_path,
             "noplaylist": True,

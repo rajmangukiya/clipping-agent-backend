@@ -9,6 +9,7 @@ class ClipAspect(StrEnum):
 class ClipFraming(StrEnum):
     CENTRE = "centre"
     FACE = "face"
+    SPEAKER = "speaker"  # followed faces and switched to whoever was talking
 
 
 # Shorts / Reels / TikTok size
