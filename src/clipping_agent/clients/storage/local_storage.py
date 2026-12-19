@@ -61,5 +61,5 @@ class LocalStorage(Storage):
         except OSError as e:
             raise StorageError("delete", key, e.strerror or str(e)) from e
 
-    def get_url(self, key: str, expires_in: int) -> str:
+    def get_url(self, key: str, expires_in: int, download_name: str | None = None) -> str:
         return self._full_path(key).as_uri()

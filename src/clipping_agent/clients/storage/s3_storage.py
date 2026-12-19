@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import BinaryIO
+from urllib.parse import quote
 
 import boto3
 from boto3.exceptions import Boto3Error
@@ -66,11 +67,14 @@ class S3Storage(Storage):
         except _BOTO_ERRORS as e:
             raise StorageError("delete", key, _reason(e)) from e
 
-    def get_url(self, key: str, expires_in: int) -> str:
+    def get_url(self, key: str, expires_in: int, download_name: str | None = None) -> str:
+        params = {"Bucket": self._bucket, "Key": key}
+        if download_name is not None:
+            params["ResponseContentDisposition"] = f"attachment; filename*=UTF-8''{quote(download_name, safe='')}"
         try:
             return self._client.generate_presigned_url(
                 "get_object",
-                Params={"Bucket": self._bucket, "Key": key},
+                Params=params,
                 ExpiresIn=expires_in,
             )
         except _BOTO_ERRORS as e:

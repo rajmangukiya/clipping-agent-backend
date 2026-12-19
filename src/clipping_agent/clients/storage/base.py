@@ -31,8 +31,8 @@ class Storage(ABC):
         """Delete the file at `key`; do nothing if it does not exist."""
 
     @abstractmethod
-    def get_url(self, key: str, expires_in: int) -> str:
-        """Return a URL the client can download the file from."""
+    def get_url(self, key: str, expires_in: int, download_name: str | None = None) -> str:
+        """Return a URL for the file; with `download_name`, browsers save it under that name instead of playing it."""
 
     @staticmethod
     def _new_key(folder: StorageFolder, content_type: str | None) -> str:

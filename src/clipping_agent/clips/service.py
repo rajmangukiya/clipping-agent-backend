@@ -1,4 +1,5 @@
 import logging
+import re
 import tempfile
 import uuid
 from dataclasses import dataclass
@@ -328,7 +329,12 @@ class ClipService:
         return ClipList(items=[self._to_out(clip) for clip in clips])
 
     def _to_out(self, clip: Clip) -> ClipOut:
-        url = self._storage.get_url(clip.storage_key, self._url_expiry_seconds) if clip.storage_key else None
+        url = download_url = None
+        if clip.storage_key:
+            url = self._storage.get_url(clip.storage_key, self._url_expiry_seconds)
+            download_url = self._storage.get_url(
+                clip.storage_key, self._url_expiry_seconds, download_name=self._download_name(clip)
+            )
         return ClipOut(
             id=clip.id,
             video_id=clip.video_id,
@@ -343,5 +349,11 @@ class ClipService:
             aspect=clip.aspect,
             framing=clip.framing,
             url=url,
+            download_url=download_url,
             created_at=clip.created_at,
         )
+
+    @staticmethod
+    def _download_name(clip: Clip) -> str:
+        title = re.sub(r'[\x00-\x1f<>:"/\\|?*]+', " ", clip.title)
+        return f"{' '.join(title.split())[:100].strip(' .') or 'clip'}.mp4"

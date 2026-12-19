@@ -26,6 +26,7 @@ class ClipOut(AppModel):
         "or centred (no face found / tracking off)"
     )
     url: str | None = Field(description="Temporary download URL; null until the clip is rendered")
+    download_url: str | None = Field(description="Like `url`, but the browser saves the file, named after the title")
     created_at: datetime
 
     @computed_field
